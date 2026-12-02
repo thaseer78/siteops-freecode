@@ -1,4 +1,4 @@
-# SiteOps — Setup
+# Inspectra Technologies — Setup
 
 ## 1. Run locally (zero external credentials)
 
@@ -47,7 +47,7 @@ enable "PageSpeed Insights API" → create an API key → set `PAGESPEED_API_KEY
 Every score in a report is taken from that API for the given URL and strategy.
 
 **Resend email** — create an account at <https://resend.com>, verify a sending domain,
-create an API key, set `RESEND_API_KEY` and `MAIL_FROM="SiteOps <reports@yourdomain.com>"`.
+create an API key, set `RESEND_API_KEY` and `MAIL_FROM="Inspectra Technologies <reports@yourdomain.com>"`.
 Report delivery is always initiated manually by an admin, and the provider response is logged.
 
 ## 4. Structure

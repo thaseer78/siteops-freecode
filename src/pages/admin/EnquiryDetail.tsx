@@ -33,6 +33,7 @@ interface Payload {
 }
 
 const STATUSES = ['pending', 'in_progress', 'completed', 'failed', 'cancelled'] as const
+const STAGES = ['new', 'contacted', 'qualified', 'quoted', 'closed', 'spam'] as const
 
 export default function AdminEnquiryDetail() {
   const { id } = useParams()
@@ -42,6 +43,7 @@ export default function AdminEnquiryDetail() {
   const [error, setError] = useState<string | null>(null)
   const [notes, setNotes] = useState('')
   const [status, setStatus] = useState<string>('')
+  const [stage, setStage] = useState<string>('new')
   const [assignee, setAssignee] = useState<string>('')
   const [staff, setStaff] = useState<Array<{ id: string; full_name: string; role: string }>>([])
   const [note, setNote] = useState('')
@@ -54,6 +56,7 @@ export default function AdminEnquiryDetail() {
     api.get<Payload>(`/admin/enquiries/${id}`).then((r) => {
       setData(r)
       setStatus(r.enquiry.status === 'running' ? 'in_progress' : r.enquiry.status)
+      setStage(r.enquiry.enquiry_status || 'new')
       setNotes(r.enquiry.internal_admin_notes || '')
       setAssignee(r.enquiry.assigned_admin_id || '')
     }).catch((e) => setError(e.message))
@@ -73,7 +76,7 @@ export default function AdminEnquiryDetail() {
     setFormError(null); setBusy('save')
     try {
       await api.patch(`/admin/enquiries/${id}`, {
-        status, internal_admin_notes: notes, assigned_admin_id: assignee || null,
+        status, enquiry_status: stage, internal_admin_notes: notes, assigned_admin_id: assignee || null,
       })
       push({ kind: 'success', title: 'Enquiry updated', body: 'Status, assignment and internal notes saved.' })
       load(true)
@@ -160,6 +163,11 @@ export default function AdminEnquiryDetail() {
                 <Field label="Status" htmlFor="status">
                   <select id="status" className="input" value={status} onChange={(e) => setStatus(e.target.value)} disabled={!canOperate}>
                     {STATUSES.map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
+                  </select>
+                </Field>
+                <Field label="Enquiry stage" htmlFor="enquiry-stage">
+                  <select id="enquiry-stage" className="input" value={stage} onChange={(e) => setStage(e.target.value)} disabled={!canOperate}>
+                    {STAGES.map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
                   </select>
                 </Field>
                 <Field label="Assigned operator" htmlFor="assignee">

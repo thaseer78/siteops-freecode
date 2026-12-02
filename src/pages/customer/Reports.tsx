@@ -23,7 +23,7 @@ export default function ReportsPage() {
   async function download(r: Row) {
     setBusy(r.id)
     try {
-      await downloadFile(`/reports/${r.id}/pdf`, `SiteOps-${r.website_name.replace(/[^a-z0-9]+/gi, '-')}-${r.fetched_at.slice(0, 10)}.pdf`)
+      await downloadFile(`/reports/${r.id}/pdf`, `Inspectra-${r.website_name.replace(/[^a-z0-9]+/gi, '-')}-${r.fetched_at.slice(0, 10)}.pdf`)
     } catch (e) {
       push({ kind: 'error', title: 'Download failed', body: (e as Error).message })
     } finally {

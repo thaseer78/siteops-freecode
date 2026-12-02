@@ -12,13 +12,6 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 
-/* ── Landing content ────────────────────────────────────────────────────────
-   Copy lives here so the layout components stay readable. Anything we cannot
-   verify is written as a visible `TODO` placeholder rather than an invented
-   number, testimonial or company detail.                                      */
-
-export const PLACEHOLDER = 'TODO'
-
 export interface FeatureCard {
   icon: LucideIcon
   title: string
@@ -31,7 +24,7 @@ export interface FeatureCard {
 export const featureCards: FeatureCard[] = [
   {
     icon: ScanLine,
-    title: 'Website audit',
+    title: 'Website audit & diagnostics',
     body: 'Mobile and desktop Lighthouse runs, with every score traceable to Google PageSpeed Insights.',
     span: 'wide',
   },
@@ -43,12 +36,12 @@ export const featureCards: FeatureCard[] = [
   {
     icon: Zap,
     title: 'Performance boost',
-    body: 'Fixes ranked by impact, so the first hour of developer time recovers the most speed.',
+    body: 'Fixes ranked by impact, so the first hour of engineering time recovers the most speed.',
   },
   {
     icon: Server,
-    title: 'Website operations',
-    body: 'Scheduled audits, regression alerts and a named technical contact who knows your site.',
+    title: 'Web apps, AI & custom software',
+    body: 'Full-stack web applications, AI-powered automation, SaaS products and ongoing technical operations.',
     span: 'wide',
   },
   {
@@ -59,7 +52,7 @@ export const featureCards: FeatureCard[] = [
   {
     icon: Wrench,
     title: 'Repairs & optimisation',
-    body: 'Our operators fix what the audit finds: image weight, render-blocking assets, layout shift, broken metadata.',
+    body: 'Our engineers fix what the audit finds: image weight, render-blocking assets, layout shift and broken metadata.',
   },
   {
     icon: FileText,
@@ -69,75 +62,66 @@ export const featureCards: FeatureCard[] = [
 ]
 
 export const steps = [
-  { n: 1, title: 'Sign up', body: 'Create your account in under a minute. No card and no code access needed.' },
-  { n: 2, title: 'Add your website', body: 'Drop in the URL you run your business on. No DNS changes required.' },
+  { n: 1, title: 'Sign up', body: 'Create your Inspectra Technologies account in under a minute. No card and no code access needed.' },
+  { n: 2, title: 'Add your website', body: 'Drop in the URL your business runs on. No DNS changes required.' },
   { n: 3, title: 'Get your report', body: 'Mobile and desktop scores, measured metrics and prioritised fixes.' },
-  { n: 4, title: 'Fix & improve', body: 'Work through the list, re-audit, and watch the trend line move.' },
+  { n: 4, title: 'Fix & scale', body: 'Work through the list, re-audit, or partner with us for ongoing engineering and AI automation.' },
 ]
 
 export const stepHighlights = [
   {
     icon: Layers,
-    title: 'One account, three surfaces',
-    body: 'Portal, admin console and mobile app share the same accounts, websites and reports.',
+    title: 'One account, connected operations',
+    body: 'Your customer portal and our operations console share the same accounts, websites and reports.',
   },
   {
     icon: Mail,
     title: 'Reports you can forward',
-    body: 'Every audit produces a branded PDF you can send to a client or a developer.',
+    body: 'Every audit produces a branded PDF you can send to a stakeholder, client or developer.',
   },
   {
     icon: ShieldCheck,
-    title: 'Your data is kept separate from other customers',
-    body: 'Each account only ever sees its own websites and reports. Admin access is database-controlled.',
+    title: 'Isolated customer workspaces',
+    body: 'Each account only ever sees its own websites and reports. Staff access is database-controlled and logged.',
   },
 ]
 
-/**
- * Stats strip. The four cells are numeric metrics only — no "Real-time" or
- * "Expert" claims. Every value is a TODO until real measurements exist, so the
- * UI shows a placeholder instead of a fabricated figure.
- */
-export interface StatItem {
+export interface CapabilityItem {
+  highlight: string
   label: string
-  /** Numeric value once known. `null` renders the TODO placeholder. */
-  value: number | null
-  prefix?: string
-  suffix?: string
-  decimals?: number
 }
 
-export const stats: StatItem[] = [
-  { label: 'Audits completed', value: null },
-  { label: 'Average score lift after fixes', value: null, prefix: '+', suffix: ' pts' },
-  { label: 'Median LCP improvement', value: null, suffix: 's' },
-  { label: 'Businesses served', value: null },
+export const capabilities: CapabilityItem[] = [
+  { highlight: 'Mobile + Desktop', label: 'Dual-strategy Google PageSpeed & Lighthouse diagnostics' },
+  { highlight: 'Full Stack + AI', label: 'Web apps, AI automation, custom software & SaaS' },
+  { highlight: 'Impact Ranked', label: 'Prioritised fixes in plain language for your team' },
+  { highlight: 'Remote-First', label: 'Serving startups, SMBs & agencies in India and globally' },
 ]
 
 export const faqs = [
   [
-    'Is this a website builder?',
-    'No. SiteOps assumes you already have a website — from an AI builder, a freelancer, WordPress, Shopify or a custom team. We keep it fast, searchable, accessible and maintained.',
+    'What does Inspectra Technologies do?',
+    'Inspectra Technologies is an independent technology venture building intelligent digital products, AI-powered applications, custom software, SaaS platforms, and website auditing & operations services for businesses in India and internationally.',
   ],
   [
-    'Where do the scores come from?',
-    'Google PageSpeed Insights, which runs Lighthouse. Every number in a SiteOps report is a real measurement from that API for your URL and device strategy. We never estimate or invent scores.',
+    'Where do the website audit scores come from?',
+    'Google PageSpeed Insights, which runs Lighthouse. Every number in an Inspectra Technologies audit report is a real measurement from that API for your URL and device strategy. We never estimate or invent scores.',
   ],
   [
     'Do you do penetration testing?',
-    'No. We do not claim security certification or vulnerability scanning. Our reports cover performance, SEO, accessibility and Lighthouse best practices, and say so explicitly.',
+    'No. We do not claim security certification or vulnerability scanning. Our automated audits cover performance, SEO, accessibility, Lighthouse best practices and HTTP security headers, and say so explicitly.',
   ],
   [
     'How is the report delivered?',
-    'It appears in your SiteOps portal immediately. Our team reviews it, then sends a branded PDF by email when you request delivery — with delivery status visible in the console.',
+    'It appears in your Inspectra Technologies portal as soon as the run completes. You can download the branded PDF immediately or request email delivery with live delivery status tracking.',
   ],
   [
     'Can I use this for client websites?',
-    'Yes. Agencies and freelancers manage multiple websites and can share reports with their clients.',
+    'Yes. Agencies, startups and freelancers manage multiple websites in one portal and can share branded PDF reports with their clients.',
   ],
   [
-    'What if my site is built on AI tools like Framer or Lovable?',
-    'Those sites benefit most. AI-generated sites often ship heavy images and missing metadata. A SiteOps audit tells you exactly what to change first.',
+    'Do you also build custom software, SaaS or AI solutions?',
+    'Yes. Beyond website auditing and maintenance, we partner with businesses on web application development, AI automation, custom software and IT consulting. Write to inspectratechnologies@gmail.com to discuss your project.',
   ],
 ] as const
 
@@ -147,6 +131,7 @@ export interface Plan {
   /** Monthly price in INR. `null` means "Free" or "Custom". */
   monthly: number | null
   priceLabel: string
+  annualPriceLabel?: string
   unit?: string
   cta: string
   ctaHref: string
@@ -158,7 +143,7 @@ export interface Plan {
 export const plans: Plan[] = [
   {
     name: 'Free',
-    blurb: 'For one site, to see whether the reports are useful.',
+    blurb: 'For one site, to evaluate our diagnostic reports.',
     monthly: null,
     priceLabel: 'Free',
     cta: 'Get started',
@@ -170,39 +155,40 @@ export const plans: Plan[] = [
       'PDF report download',
       'Portal access',
     ],
-    note: 'TODO: confirm how long the free tier lasts and what it includes after the first audit.',
+    note: 'Includes one initial audit for your first website. Additional audits require an eligible paid plan.',
   },
   {
     name: 'Growth',
-    blurb: 'For a growing site or a small agency managing a few clients.',
+    blurb: 'For a growing business or agency managing multiple sites.',
     monthly: 4499,
     priceLabel: '₹4,499',
+    annualPriceLabel: '₹44,990',
     unit: '/mo',
     cta: 'Choose plan',
-    ctaHref: 'mailto:support@siteops.in?subject=SiteOps%20Growth%20plan',
+    ctaHref: 'mailto:inspectratechnologies@gmail.com?subject=Inspectra%20Technologies%20Growth%20Plan',
     features: [
       'Up to 5 websites',
       '4 audits per site each month',
       'Score trend tracking',
       'Email report delivery',
       'Priority fix guidance',
-      'Named support contact',
+      'Direct technical support',
     ],
     featured: true,
-    note: 'Price excludes GST. TODO: confirm the annual price and any discount.',
+    note: 'Annual billing is ₹44,990/yr (10 months billed, 2 months free). Applicable taxes, if any, are confirmed on invoice.',
   },
   {
     name: 'Custom',
-    blurb: 'For teams that want the fixing and monitoring handled end to end.',
+    blurb: 'For teams needing end-to-end engineering, AI or managed ops.',
     monthly: null,
     priceLabel: 'Custom',
     cta: 'Talk to us',
-    ctaHref: 'mailto:support@siteops.in?subject=SiteOps%20managed%20operations',
+    ctaHref: 'mailto:inspectratechnologies@gmail.com?subject=Inspectra%20Technologies%20Custom%20Operations',
     features: [
       'Everything in Growth',
       'We implement the fixes',
-      'Ongoing maintenance window',
-      'Regression monitoring',
+      'Custom web, SaaS & AI solutions',
+      'Ongoing maintenance & monitoring',
       'Monthly operations review',
       'Agency white-label reporting',
     ],

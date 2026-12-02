@@ -7,7 +7,7 @@ export const mailConfigured = () => !!process.env.RESEND_API_KEY
 export const baseUrl = (req) =>
   (process.env.APP_URL || (req ? `${req.protocol}://${req.get('host')}` : 'http://localhost:3000')).replace(/\/$/, '')
 
-export const senderEmail = () => process.env.RESEND_FROM_EMAIL || process.env.MAIL_FROM || 'SiteOps <onboarding@resend.dev>'
+export const senderEmail = () => process.env.RESEND_FROM_EMAIL || process.env.MAIL_FROM || 'Inspectra Technologies <onboarding@resend.dev>'
 
 const SANDBOX_SENDER = /onboarding@resend\.dev/i
 const isSandbox = () => SANDBOX_SENDER.test(senderEmail())
@@ -23,6 +23,30 @@ export const sandboxNotice = () =>
       }
     : { sandbox: false, sender: senderEmail(), message: null }
 
+function claimReportSend(reportId, kind, recipientEmail, sentBy) {
+  const claimId = id()
+  const inserted = run(
+    `INSERT OR IGNORE INTO email_send_claims
+      (id, report_id, kind, recipient_email, claimed_by, status)
+     VALUES (?,?,?,?,?,'claimed')`,
+    claimId, reportId, kind, recipientEmail, sentBy,
+  )
+  if (inserted.changes) return claimId
+
+  const existing = one(
+    'SELECT id, status FROM email_send_claims WHERE report_id = ? AND kind = ?',
+    reportId, kind,
+  )
+  if (existing?.status !== 'failed') return null
+  const reclaimed = run(
+    `UPDATE email_send_claims
+        SET status = 'claimed', recipient_email = ?, claimed_by = ?, claimed_at = datetime('now')
+      WHERE id = ? AND status = 'failed'`,
+    recipientEmail, sentBy, existing.id,
+  )
+  return reclaimed.changes ? existing.id : null
+}
+
 /**
  * Send a transactional email and always record the attempt.
  * Delivery status is queued | sent | failed. `not_configured` is kept in the
@@ -34,6 +58,19 @@ export async function sendMail({
   const startedAt = new Date().toISOString().replace('T', ' ').slice(0, 19)
   const legacyBase = { user_id: userId, report_id: reportId, to_email: to, kind, subject, sent_by: sentBy }
   const from = senderEmail()
+  const claimId = reportId && kind === 'report'
+    ? claimReportSend(reportId, kind, to, sentBy)
+    : null
+  if (reportId && kind === 'report' && !claimId) {
+    return {
+      ok: false,
+      status: 'duplicate',
+      error: 'A report email is already being sent or has already been delivered.',
+    }
+  }
+  const finishClaim = (status) => {
+    if (claimId) run(`UPDATE email_send_claims SET status = ? WHERE id = ? AND status = 'claimed'`, status, claimId)
+  }
 
   const logDelivery = (status, extra = {}) => {
     const logId = extra.id || id()
@@ -57,6 +94,7 @@ export async function sendMail({
 
   if (!mailConfigured()) {
     const logId = id()
+    finishClaim('failed')
     logDelivery('failed', { id: logId, error: 'RESEND_API_KEY is not set' })
     logLegacy('not_configured', { id: logId, error: 'RESEND_API_KEY is not set' })
     return { ok: false, status: 'failed', error: 'Email delivery is not configured on this deployment.', logId }
@@ -76,11 +114,13 @@ export async function sendMail({
     const json = await res.json().catch(() => ({}))
     if (!res.ok) {
       const err = json?.message || json?.error?.message || `Resend returned HTTP ${res.status}`
+      finishClaim('failed')
       const logId = id()
       logDelivery('failed', { id: logId, error: err })
       logLegacy('failed', { id: logId, error: err })
       return { ok: false, status: 'failed', error: err, logId, sandbox: isSandbox() }
     }
+    finishClaim('completed')
     const logId = id()
     logDelivery('sent', { id: logId, providerId: json?.id })
     logLegacy('sent', { id: logId, providerId: json?.id })
@@ -88,6 +128,7 @@ export async function sendMail({
   } catch (err) {
     const logId = id()
     const message = String(err.message).slice(0, 400)
+    finishClaim('failed')
     logDelivery('failed', { id: logId, error: message })
     logLegacy('failed', { id: logId, error: message })
     return { ok: false, status: 'failed', error: message, logId }
@@ -105,24 +146,24 @@ export async function retryDelivery(log, payload) {
 
 /* ── Branded email layout ─────────────────────────────────────────────── */
 export function layout({ heading, intro, body = '', cta, ctaUrl, footerNote }) {
-  return `<!doctype html><html><body style="margin:0;background:#F2F5FA;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#0B1220">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F2F5FA;padding:32px 12px">
+  return `<!doctype html><html><body style="margin:0;background:#F4F8FD;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#0A1628">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F4F8FD;padding:32px 12px">
    <tr><td align="center">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fff;border-radius:14px;overflow:hidden;border:1px solid #E3E8F0">
-     <tr><td style="background:#0B1220;padding:22px 28px">
-       <span style="color:#34D3A4;font-size:11px;letter-spacing:2.5px;font-weight:700">SITEOPS</span>
-       <div style="color:#8FA3C0;font-size:11px;margin-top:4px">From AI-built to business-ready.</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fff;border-radius:14px;overflow:hidden;border:1px solid #D5E0F0">
+     <tr><td style="background:#060D1A;padding:22px 28px">
+       <span style="color:#38BDF8;font-size:11px;letter-spacing:2.5px;font-weight:700">INSPECTRA TECHNOLOGIES</span>
+       <div style="color:#94A3B8;font-size:11px;margin-top:4px">Beyond Logic. Into Possibility.</div>
      </td></tr>
      <tr><td style="padding:30px 28px 8px">
-       <h1 style="margin:0 0 12px;font-size:21px;line-height:1.3;color:#0B1220">${heading}</h1>
-       <p style="margin:0 0 14px;font-size:14px;line-height:1.65;color:#44597A">${intro}</p>
+       <h1 style="margin:0 0 12px;font-size:21px;line-height:1.3;color:#0A1628">${heading}</h1>
+       <p style="margin:0 0 14px;font-size:14px;line-height:1.65;color:#425575">${intro}</p>
        ${body}
-       ${cta ? `<p style="margin:22px 0 6px"><a href="${ctaUrl}" style="background:#0E9673;color:#fff;text-decoration:none;padding:12px 20px;border-radius:9px;font-size:14px;font-weight:600;display:inline-block">${cta}</a></p>
-       <p style="font-size:12px;color:#8697B0;margin:10px 0 0;word-break:break-all">${ctaUrl}</p>` : ''}
+       ${cta ? `<p style="margin:22px 0 6px"><a href="${ctaUrl}" style="background:#2563EB;color:#fff;text-decoration:none;padding:12px 20px;border-radius:9px;font-size:14px;font-weight:600;display:inline-block">${cta}</a></p>
+       <p style="font-size:12px;color:#64748B;margin:10px 0 0;word-break:break-all">${ctaUrl}</p>` : ''}
      </td></tr>
      <tr><td style="padding:22px 28px 28px">
-       <p style="margin:0;font-size:11.5px;color:#8697B0;line-height:1.6;border-top:1px solid #E3E8F0;padding-top:14px">
-         ${footerNote || 'You are receiving this because you have a SiteOps account.'}<br>SiteOps · India · support@siteops.in
+       <p style="margin:0;font-size:11.5px;color:#64748B;line-height:1.6;border-top:1px solid #D5E0F0;padding-top:14px">
+         ${footerNote || 'You are receiving this because you have an Inspectra Technologies account.'}<br>Inspectra Technologies · inspectratechnologies@gmail.com
        </p>
      </td></tr>
     </table>
@@ -132,27 +173,27 @@ export function layout({ heading, intro, body = '', cta, ctaUrl, footerNote }) {
 
 export const templates = {
   verify: (name, link) => ({
-    subject: 'Verify your SiteOps email address',
+    subject: 'Verify your Inspectra Technologies email address',
     html: layout({
       heading: 'Confirm your email address',
-      intro: `Hi ${name}, welcome to SiteOps. Confirm your email to activate your account and start registering websites.`,
+      intro: `Hi ${name}, welcome to Inspectra Technologies. Confirm your email to activate your account and start registering websites.`,
       cta: 'Verify email', ctaUrl: link,
-      footerNote: 'This link expires in 24 hours. If you did not create a SiteOps account, ignore this email.',
+      footerNote: 'This link expires in 24 hours. If you did not create an Inspectra Technologies account, ignore this email.',
     }),
     kind: 'verify',
   }),
   reset: (name, link) => ({
-    subject: 'Reset your SiteOps password',
+    subject: 'Reset your Inspectra Technologies password',
     html: layout({
       heading: 'Choose a new password',
-      intro: `Hi ${name}, we received a request to reset your SiteOps password. This link is valid for one hour.`,
+      intro: `Hi ${name}, we received a request to reset your Inspectra Technologies password. This link is valid for one hour.`,
       cta: 'Reset password', ctaUrl: link,
       footerNote: 'If you did not request this, your password has not changed.',
     }),
     kind: 'reset',
   }),
   welcome: (name, base = baseUrl()) => ({
-    subject: 'Your SiteOps account is ready',
+    subject: 'Your Inspectra Technologies account is ready',
     html: layout({
       heading: `You're all set, ${name}`,
       intro: 'Your email is verified. Add your first website to request a PageSpeed audit and receive a branded health report.',
@@ -165,7 +206,7 @@ export const templates = {
     html: layout({
       heading: 'Your audit request is in the queue',
       intro: `Hi ${name}, we've received your audit request for <strong>${website}</strong>. Our team runs each audit then reviews and delivers the report. You'll get an email the moment it is ready.`,
-      body: `<p style="font-size:12px;color:#8697B0;margin:0">Request reference: ${requestId.slice(0, 8).toUpperCase()}</p>`,
+      body: `<p style="font-size:12px;color:#64748B;margin:0">Request reference: ${requestId.slice(0, 8).toUpperCase()}</p>`,
       cta: 'View request', ctaUrl: `${base}/dashboard/requests`,
     }),
     kind: 'audit_received',
@@ -174,7 +215,7 @@ export const templates = {
     subject: `Audit completed — ${website}`,
     html: layout({
       heading: 'Your website audit is complete',
-      intro: `Hi ${name}, the audit for <strong>${website}</strong> has finished. Open SiteOps to review mobile and desktop scores, findings and priorities.`,
+      intro: `Hi ${name}, the audit for <strong>${website}</strong> has finished. Open Inspectra Technologies to review mobile and desktop scores, findings and priorities.`,
       cta: 'View report', ctaUrl: `${base}/dashboard/reports`,
     }),
     kind: 'audit_completed',

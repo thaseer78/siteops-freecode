@@ -62,7 +62,7 @@ router.post('/register', emailLimit, (req, res) => {
   const user = one('SELECT * FROM users WHERE id = ?', userId)
   sendMail({ to: mail, ...templates.verify(name.split(' ')[0], link), userId, sentBy: userId })
   notify(user, {
-    type: 'account', title: 'Welcome to SiteOps',
+    type: 'account', title: 'Welcome to Inspectra Technologies',
     body: 'Verify your email address, then add your first website to request an audit.',
     link: '/dashboard/websites',
   })
@@ -85,7 +85,7 @@ router.post('/login', emailLimit, (req, res) => {
     return res.status(401).json({ error: 'Email or password is incorrect.' })
   }
   if (user.status !== 'active') {
-    return res.status(403).json({ error: 'This account is suspended. Contact support@siteops.in.' })
+    return res.status(403).json({ error: 'This account is suspended. Contact inspectratechnologies@gmail.com.' })
   }
   if (!user.email_verified_at) {
     return res.status(403).json({ error: 'Please verify your email address before signing in.', code: 'email_unverified' })
@@ -130,7 +130,7 @@ router.post('/verify-email', (req, res) => {
   const user = consumeToken(String(req.body?.token || ''), 'verify')
   if (!user) return res.status(400).json({ error: 'This verification link is invalid or has expired. Request a new one.' })
   run(`UPDATE users SET email_verified_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`, user.id)
-  notify(user, { type: 'account', title: 'Email verified', body: 'Your SiteOps account is fully active.', link: '/dashboard' })
+  notify(user, { type: 'account', title: 'Email verified', body: 'Your Inspectra Technologies account is fully active.', link: '/dashboard' })
   sendMail({ to: user.email, ...templates.welcome(user.full_name.split(' ')[0], baseUrl(req)), userId: user.id })
   audit(user, 'EMAIL_VERIFIED', 'users', user.id, {}, req.ip)
   res.json({ ok: true, message: 'Email verified. You can now sign in.' })

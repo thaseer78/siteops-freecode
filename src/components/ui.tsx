@@ -23,10 +23,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[100] flex flex-col items-center gap-2 px-4 sm:bottom-6">
         {items.map((t) => (
           <div key={t.id}
-            className="pointer-events-auto flex w-full max-w-md animate-rise items-start gap-3 rounded-xl border border-line bg-surface p-3.5 shadow-lift">
-            {t.kind === 'success' ? <CheckCircle2 className="mt-0.5 h-4.5 w-4.5 shrink-0 text-primary-600" size={18} />
-              : t.kind === 'error' ? <AlertCircle className="mt-0.5 shrink-0 text-red-600" size={18} />
-                : <Info className="mt-0.5 shrink-0 text-primary-600" size={18} />}
+            className="pointer-events-auto flex w-full max-w-md animate-rise items-start gap-3 rounded-xl border border-line bg-surface p-3.5 shadow-lift backdrop-blur-md">
+            {t.kind === 'success' ? <CheckCircle2 className="mt-0.5 h-4.5 w-4.5 shrink-0 text-[#0F766E]" size={18} />
+              : t.kind === 'error' ? <AlertCircle className="mt-0.5 shrink-0 text-[#B91C1C]" size={18} />
+                : <Info className="mt-0.5 shrink-0 text-[#38BDF8]" size={18} />}
             <div className="min-w-0 flex-1">
               <p className="text-[13.5px] font-semibold text-ink-900">{t.title}</p>
               {t.body && <p className="mt-0.5 text-[12.5px] leading-snug text-ink-500">{t.body}</p>}
@@ -55,10 +55,15 @@ export function PageHeader({ title, subtitle, actions, eyebrow }: {
   title: string; subtitle?: string; actions?: ReactNode; eyebrow?: string
 }) {
   return (
-    <div className="mb-6 flex flex-col gap-3 sm:mb-7 sm:flex-row sm:items-end sm:justify-between">
+    <div className="mb-6 flex flex-col gap-3 border-b border-line pb-5 sm:mb-7 sm:flex-row sm:items-end sm:justify-between">
       <div>
-        {eyebrow && <p className="mb-2 inline-flex rounded-full border border-line bg-primary-50 px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-[.08em] text-primary-700">{eyebrow}</p>}
-        <h1 className="text-[26px] font-bold leading-tight tracking-[-.025em] text-ink-900 sm:text-[30px]">{title}</h1>
+        {eyebrow && (
+          <p className="mb-2 inline-flex items-center gap-1.5 rounded-md border border-primary-200 bg-primary-50 px-2.5 py-1 font-mono text-[10.5px] font-semibold uppercase tracking-[.1em] text-primary-700">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#38BDF8]" />
+            {eyebrow}
+          </p>
+        )}
+        <h1 className="font-display text-[26px] font-bold leading-tight tracking-[-.025em] text-ink-900 sm:text-[30px]">{title}</h1>
         {subtitle && <p className="mt-1.5 max-w-2xl text-[14px] leading-relaxed text-ink-500">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -70,18 +75,18 @@ export function Stat({ label, value, hint, icon, accent }: {
   label: string; value: ReactNode; hint?: string; icon?: ReactNode; accent?: 'mint' | 'sky' | 'amber' | 'ink'
 }) {
   const tint = {
-    mint: 'bg-[#ECFDF5] text-[#059669]',
-    sky: 'bg-[#F3E8FF] text-[#7C3AED]',
-    amber: 'bg-[#FFFBEB] text-[#D97706]',
-    ink: 'bg-[#F3E8FF] text-[#7C3AED]',
+    mint: 'bg-emerald-500/10 text-[#10B981] border border-emerald-500/20',
+    sky: 'bg-[#38BDF8]/12 text-[#38BDF8] border border-[#38BDF8]/25',
+    amber: 'bg-amber-500/12 text-[#D97706] border border-amber-500/25',
+    ink: 'bg-primary-500/10 text-primary-600 border border-primary-500/20',
   }[accent || 'ink']
   return (
-    <div className="card card-pad transition hover:-translate-y-0.5">
+    <div className="card card-pad relative overflow-hidden transition hover:-translate-y-0.5 hover:border-[#38BDF8]/40">
       <div className="flex items-start justify-between gap-3">
-        <p className="text-[10.5px] font-semibold uppercase tracking-[.09em] text-ink-500">{label}</p>
-        {icon && <span className={`grid h-9 w-9 place-items-center rounded-xl ${tint}`}>{icon}</span>}
+        <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[.1em] text-ink-500">{label}</p>
+        {icon && <span className={`grid h-9 w-9 place-items-center rounded-lg ${tint}`}>{icon}</span>}
       </div>
-      <p className={`mt-3 font-display text-[30px] font-bold leading-none tracking-[-.02em] tabular-nums ${accent === 'mint' ? 'text-[#10B981]' : 'text-ink-900'}`}>{value}</p>
+      <p className={`mt-3 font-mono text-[28px] font-bold leading-none tracking-[-.02em] tabular-nums ${accent === 'mint' ? 'text-[#10B981]' : 'text-ink-900'}`}>{value}</p>
       {hint && <p className="mt-2 text-[12px] text-ink-500">{hint}</p>}
     </div>
   )
@@ -102,10 +107,10 @@ export function ScoreRing({ score, size = 96, stroke = 8, label }: { score: numb
             style={{ transition: 'stroke-dashoffset .7s cubic-bezier(.2,.7,.3,1)' }} />
         </svg>
         <div className="absolute inset-0 grid place-items-center">
-          <span className="font-display font-semibold text-ink-900" style={{ fontSize: size * 0.3 }}>{score ?? '—'}</span>
+          <span className="font-mono font-bold text-ink-900 tabular-nums" style={{ fontSize: size * 0.28 }}>{score ?? '—'}</span>
         </div>
       </div>
-      {label && <span className="mt-1.5 text-[11.5px] font-medium text-ink-500">{label}</span>}
+      {label && <span className="mt-1.5 font-mono text-[11px] font-medium text-ink-500">{label}</span>}
     </div>
   )
 }
@@ -113,8 +118,8 @@ export function ScoreRing({ score, size = 96, stroke = 8, label }: { score: numb
 export function ScorePill({ score, label }: { score: number | null; label: string }) {
   const tone = scoreTone(score)
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2.5">
-      <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg text-[13px] font-bold tabular-nums ${tone.bg} ${tone.text}`}>
+    <div className="flex items-center gap-3 rounded-lg border border-line bg-surface px-3 py-2.5">
+      <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-md font-mono text-[13px] font-bold tabular-nums ${tone.bg} ${tone.text}`}>
         {score ?? '—'}
       </span>
       <span className="text-[12.5px] font-medium leading-tight text-ink-700">{label}</span>
@@ -124,11 +129,11 @@ export function ScorePill({ score, label }: { score: number | null; label: strin
 
 export function Badge({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'neutral' | 'mint' | 'amber' | 'red' | 'sky' }) {
   const map = {
-    neutral: 'bg-ink-900/[.06] text-ink-600',
-    mint: 'bg-[#ECFDF5] text-[#059669]',
-    amber: 'bg-[#FFFBEB] text-[#D97706]',
-    red: 'bg-[#FEF2F2] text-[#DC2626]',
-    sky: 'bg-[#F3E8FF] text-[#7C3AED]',
+    neutral: 'border border-line bg-ink-900/[.05] text-ink-600',
+    mint: 'border border-emerald-500/25 bg-[#ECFDF5] text-[#059669]',
+    amber: 'border border-amber-500/25 bg-[#FFFBEB] text-[#D97706]',
+    red: 'border border-rose-500/25 bg-[#FEF2F2] text-[#DC2626]',
+    sky: 'border border-[#38BDF8]/30 bg-primary-50 text-primary-700',
   }
   return <span className={`chip ${map[tone]}`}>{children}</span>
 }
@@ -147,13 +152,13 @@ export function Modal({ open, onClose, title, description, children, footer, wid
   }, [open, onClose])
   if (!open) return null
   return (
-    <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/55 p-0 backdrop-blur-[3px] sm:items-center sm:p-6" onClick={onClose}>
+    <div className="fixed inset-0 z-[90] flex items-end justify-center bg-[#060D1A]/65 p-0 backdrop-blur-[4px] sm:items-center sm:p-6" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-label={title}
-        className={`animate-rise w-full ${wide ? 'sm:max-w-2xl' : 'sm:max-w-lg'} rounded-t-2xl border border-line bg-surface shadow-lift sm:rounded-2xl`}
+        className={`animate-rise w-full ${wide ? 'sm:max-w-2xl' : 'sm:max-w-lg'} rounded-t-xl border border-line bg-surface shadow-lift sm:rounded-xl`}
         onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
           <div>
-            <h2 className="text-[16.5px] font-semibold text-ink-900">{title}</h2>
+            <h2 className="font-display text-[17px] font-bold text-ink-900">{title}</h2>
             {description && <p className="mt-1 text-[13px] text-ink-500">{description}</p>}
           </div>
           <button onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 text-ink-500 hover:bg-ink-900/[.06] hover:text-ink-900"><X size={17} /></button>
@@ -170,10 +175,10 @@ export function EmptyState({ icon, title, body, action }: {
 }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
-      <div className="mb-3.5 grid h-12 w-12 place-items-center rounded-2xl bg-[#F3E8FF] text-[#7C3AED]">
+      <div className="mb-3.5 grid h-12 w-12 place-items-center rounded-xl border border-[#38BDF8]/25 bg-primary-50 text-primary-600">
         {icon || <Inbox size={22} />}
       </div>
-      <h3 className="text-[15.5px] font-semibold text-ink-900">{title}</h3>
+      <h3 className="font-display text-[16px] font-bold text-ink-900">{title}</h3>
       <p className="mt-1.5 max-w-sm text-[13.5px] leading-relaxed text-ink-500">{body}</p>
       {action && (action.to ? (
         <Link to={action.to} className="btn-primary mt-4">{action.label} <ArrowRight size={15} /></Link>
@@ -204,8 +209,8 @@ export function SkeletonRows({ rows = 4 }: { rows?: number }) {
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
-      <div className="mb-3 grid h-11 w-11 place-items-center rounded-xl bg-[#FEF2F2] text-[#DC2626]"><AlertCircle size={20} /></div>
-      <p className="text-[14px] font-semibold text-ink-900">We couldn’t load this</p>
+      <div className="mb-3 grid h-11 w-11 place-items-center rounded-xl border border-rose-500/25 bg-[#FEF2F2] text-[#DC2626]"><AlertCircle size={20} /></div>
+      <p className="font-display text-[15px] font-bold text-ink-900">We couldn’t load this</p>
       <p className="mt-1 max-w-md text-[13px] text-ink-500">{message}</p>
       {onRetry && <button className="btn-ghost mt-4" onClick={onRetry}>Try again</button>}
     </div>
@@ -215,7 +220,7 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
 export function InlineError({ message }: { message?: string | null }) {
   if (!message) return null
   return (
-    <div role="alert" className="flex items-start gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-[13px] text-[#DC2626]">
+    <div role="alert" className="flex items-start gap-2 rounded-lg border border-rose-500/30 bg-[#FEF2F2] px-3.5 py-2.5 text-[13px] text-[#DC2626]">
       <AlertCircle size={15} className="mt-0.5 shrink-0" /> <span>{message}</span>
     </div>
   )
@@ -229,7 +234,7 @@ export function Field({ label, hint, error, children, htmlFor }: {
       <label className="label" htmlFor={htmlFor}>{label}</label>
       {children}
       {hint && !error && <p className="mt-1.5 text-[12px] text-ink-500">{hint}</p>}
-      {error && <p className="mt-1.5 text-[12px] text-red-600">{error}</p>}
+      {error && <p className="mt-1.5 text-[12px] text-[#DC2626]">{error}</p>}
     </div>
   )
 }
@@ -238,19 +243,22 @@ export function Tabs<T extends string>({ tabs, value, onChange }: {
   tabs: Array<{ id: T; label: string; count?: number }>; value: T; onChange: (v: T) => void
 }) {
   return (
-    <div className="flex gap-1 overflow-x-auto rounded-full border border-line bg-surface p-1 scrollbar-thin" role="tablist">
+    <div className="flex gap-1 overflow-x-auto rounded-lg border border-line bg-surface p-1 scrollbar-thin" role="tablist">
       {tabs.map((t) => (
         <button key={t.id} role="tab" aria-selected={value === t.id} onClick={() => onChange(t.id)}
-          className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-medium transition ${
-            value === t.id ? 'bg-primary-600 text-white shadow-sm' : 'text-ink-500 hover:bg-ink-900/[.05] hover:text-ink-900'}`}>
-          {t.label}{t.count != null && <span className={`ml-1.5 text-[11.5px] tabular-nums ${value === t.id ? 'text-white/70' : 'text-ink-500'}`}>{t.count}</span>}
+          className={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-[13px] font-medium transition ${
+            value === t.id
+              ? 'bg-ink-900 text-surface shadow-sm'
+              : 'text-ink-500 hover:bg-ink-900/[.05] hover:text-ink-900'
+          }`}>
+          {t.label}{t.count != null && <span className={`ml-1.5 font-mono text-[11px] tabular-nums ${value === t.id ? 'opacity-75' : 'text-ink-400'}`}>{t.count}</span>}
         </button>
       ))}
     </div>
   )
 }
 
-export function Progress({ value, tone = '#7C3AED' }: { value: number; tone?: string }) {
+export function Progress({ value, tone = '#2563EB' }: { value: number; tone?: string }) {
   return (
     <div className="h-1.5 w-full overflow-hidden rounded-full bg-ink-900/[.08]">
       <div className="h-full rounded-full transition-all duration-700" style={{ width: `${Math.max(2, Math.min(100, value))}%`, background: tone }} />

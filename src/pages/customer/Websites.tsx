@@ -42,7 +42,7 @@ export default function WebsitesPage() {
   return (
     <div>
       <PageHeader eyebrow="Websites" title="Your websites"
-        subtitle="Register every site you want SiteOps to watch. Audits use the public URL only — no code access or DNS changes."
+        subtitle="Register every site you want Inspectra Technologies to watch. Audits use the public URL only — no code access or DNS changes."
         actions={<button className="btn-primary" onClick={() => setParams({ add: '1' })}><Plus size={15} /> Add website</button>} />
 
       {error && <div className="card"><ErrorState message={error} onRetry={load} /></div>}
@@ -122,7 +122,7 @@ export default function WebsitesPage() {
           <button className="btn-danger" onClick={remove}><Trash2 size={14} /> Delete website</button></>}>
         <p className="text-[13.5px] leading-relaxed text-ink-600">
           You’re about to delete <strong className="text-ink-900">{deleting?.name}</strong> ({deleting && prettyHost(deleting.url)}).
-          Downloaded PDFs stay on your machine, but report history in SiteOps will be gone. This cannot be undone.
+          Downloaded PDFs stay on your machine, but report history in Inspectra Technologies will be gone. This cannot be undone.
         </p>
       </Modal>
     </div>

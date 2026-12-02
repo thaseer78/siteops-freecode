@@ -204,6 +204,27 @@ CREATE TABLE IF NOT EXISTS push_tokens (
   platform TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS email_send_claims (
+  id TEXT PRIMARY KEY,
+  report_id TEXT NOT NULL REFERENCES audit_reports(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'report',
+  recipient_email TEXT NOT NULL,
+  claimed_at TEXT NOT NULL DEFAULT (datetime('now')),
+  claimed_by TEXT,
+  status TEXT NOT NULL DEFAULT 'claimed' CHECK (status IN ('claimed','completed','failed')),
+  UNIQUE (report_id, kind)
+);
+
+CREATE TABLE IF NOT EXISTS email_tokens (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL CHECK (kind IN ('verify','reset')),
+  expires_at TEXT NOT NULL,
+  used_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 `
 db.exec(SCHEMA)
 
@@ -320,6 +341,7 @@ function migrate() {
 
   // Tables created before the upgrade never had these; the API writes them.
   addColumn('audit_requests', 'updated_at', 'TEXT')
+  addColumn('audit_requests', 'enquiry_status', `TEXT NOT NULL DEFAULT 'new' CHECK (enquiry_status IN ('new','contacted','qualified','quoted','closed','spam'))`)
   addColumn('audit_reports', 'updated_at', 'TEXT')
   db.exec(`UPDATE audit_requests SET updated_at = COALESCE(completed_at, started_at, requested_at, datetime('now')) WHERE updated_at IS NULL`)
   db.exec(`UPDATE audit_reports SET updated_at = COALESCE(fetched_at, datetime('now')) WHERE updated_at IS NULL`)
@@ -412,7 +434,7 @@ try {
        provider_message_id, error_message, retry_count, triggered_by_admin_id, created_at, updated_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       e.id, e.report_id, e.user_id, e.to_email,
-      process.env.MAIL_FROM || 'SiteOps <onboarding@resend.dev>', e.subject, e.kind,
+      process.env.MAIL_FROM || 'Inspectra Technologies <onboarding@resend.dev>', e.subject, e.kind,
       e.status === 'sent' ? 'sent' : 'failed',
       e.provider_id, e.error, 0, e.sent_by, e.created_at, e.created_at,
     )

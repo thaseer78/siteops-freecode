@@ -1,0 +1,17 @@
+{
+  "name": "Inspectra Technologies",
+  "short_name": "Inspectra",
+  "description": "Beyond Logic. Into Possibility. Intelligent digital products, AI solutions, custom software, and website operations.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#060D1A",
+  "theme_color": "#060D1A",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

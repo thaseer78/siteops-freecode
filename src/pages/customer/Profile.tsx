@@ -55,7 +55,7 @@ export default function ProfilePage() {
   const prefRows: Array<{ key: 'email_reports' | 'email_audits' | 'push'; label: string; body: string }> = [
     { key: 'email_audits', label: 'Audit status emails', body: 'Confirmation when a request is received and when it completes.' },
     { key: 'email_reports', label: 'Report delivery emails', body: 'PDF reports sent by our team to your inbox.' },
-    { key: 'push', label: 'Mobile push notifications', body: 'Alerts in the SiteOps Android and iOS app. Requires the app installed.' },
+    { key: 'push', label: 'Mobile push notifications', body: 'Alerts in the Inspectra Technologies Android and iOS app. Requires the app installed.' },
   ]
 
   return (
@@ -149,7 +149,7 @@ export default function ProfilePage() {
           <div className="card card-pad bg-surface2">
             <p className="text-[13px] font-semibold text-ink-900">Mobile app</p>
             <p className="mt-1 text-[12px] leading-relaxed text-ink-500">
-              The SiteOps Android and iOS app uses this same account. See <code className="rounded bg-white px-1">mobile/README.md</code> to build it.
+              The Inspectra Technologies Android and iOS app uses this same account. See <code className="rounded bg-white px-1">mobile/README.md</code> to build it.
             </p>
           </div>
         </div>

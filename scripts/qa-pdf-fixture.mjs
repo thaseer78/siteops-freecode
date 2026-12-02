@@ -5,14 +5,17 @@
  * This never writes to the application database and is not imported by the app.
  * Usage: DATA_DIR=/tmp/siteops-qa node scripts/qa-pdf-fixture.mjs
  */
-process.env.DATA_DIR = process.env.DATA_DIR || '/tmp/siteops-qa'
+import os from 'node:os'
+import path from 'node:path'
+process.env.DATA_DIR = process.env.DATA_DIR || path.join(os.tmpdir(), 'siteops-qa')
 const { db, run, id, one } = await import('../server/db.mjs')
 const { buildReportPdf, reportBundle } = await import('../server/pdf.mjs')
 const fs = await import('node:fs')
 
+const rand = Math.random().toString(36).slice(2, 8)
 const uid = id(), wid = id(), rid = id(), aid = id()
 run(`INSERT INTO users (id,email,password_hash,full_name,role,email_verified_at) VALUES (?,?,?,?, 'customer',datetime('now'))`,
-  uid, 'qa@example.com', 'x', 'Asha Rao')
+  uid, `qa-${rand}@example.com`, 'x', 'Asha Rao')
 run(`INSERT INTO websites (id,user_id,name,url) VALUES (?,?,?,?)`, wid, uid, 'Kaveri Crafts', 'https://kavericrafts.example')
 run(`INSERT INTO audit_requests (id,website_id,user_id,status,strategy,completed_at) VALUES (?,?,?, 'completed','mobile',datetime('now'))`,
   aid, wid, uid)
@@ -43,6 +46,7 @@ run(`INSERT INTO audit_reports (id,audit_request_id,website_id,user_id,url,strat
 const report = reportBundle(rid)
 const buf = await buildReportPdf(report, one('SELECT * FROM audit_requests WHERE id=?', aid),
   one('SELECT * FROM websites WHERE id=?', wid), one('SELECT * FROM users WHERE id=?', uid))
-fs.writeFileSync('/tmp/siteops-qa-report.pdf', buf)
-console.log(`QA PDF written: /tmp/siteops-qa-report.pdf (${buf.length} bytes)`)
+const outPath = path.join(os.tmpdir(), 'siteops-qa-report.pdf')
+fs.writeFileSync(outPath, buf)
+console.log(`QA PDF written: ${outPath} (${buf.length} bytes)`)
 db.close()

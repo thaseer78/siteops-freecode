@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { one } from './db.mjs'
 
-const INK = '#0B1220', MUTED = '#5A6B85', MINT = '#0E9673', LINE = '#E3E8F0', SOFT = '#F5F7FB'
+const INK = '#060D1A', MUTED = '#425575', MINT = '#2563EB', LINE = '#D5E0F0', SOFT = '#F4F8FD'
 const scoreColor = (n) =>
   n == null ? MUTED : n >= 90 ? '#0E9673' : n >= 70 ? '#2E55C8' : n >= 50 ? '#C2760A' : '#C03A2B'
 const label = (k) => String(k || '').replace(/[-_]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
@@ -48,11 +48,11 @@ export function buildReportPdf(report, req, website, user) {
 
   // Header band
   doc.rect(0, 0, doc.page.width, 132).fill(INK)
-  doc.fillColor('#34D3A4').font('Helvetica-Bold').fontSize(9).text('SITEOPS', 54, 44, { characterSpacing: 2 })
+  doc.fillColor('#38BDF8').font('Helvetica-Bold').fontSize(9).text('INSPECTRA TECHNOLOGIES', 54, 44, { characterSpacing: 2 })
   doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(24).text('Website Health Report', 54, 62)
-  doc.fillColor('#9DB0CC').font('Helvetica').fontSize(9.5)
+  doc.fillColor('#94A3B8').font('Helvetica').fontSize(9.5)
     .text(`${clean(website?.display_name || website?.name || report.url)}  ·  ${report.url}`, 54, 94, { width: W - 120 })
-  doc.fillColor('#9DB0CC').fontSize(9).text('Mobile + Desktop', doc.page.width - 150, 94, { width: 96, align: 'right' })
+  doc.fillColor('#94A3B8').fontSize(9).text('Mobile + Desktop', doc.page.width - 150, 94, { width: 96, align: 'right' })
   doc.y = 168
 
   // Overall panel with both strategies
@@ -161,7 +161,7 @@ export function buildReportPdf(report, req, website, user) {
   doc.fillColor(MUTED).font('Helvetica').fontSize(8.4).text(
     'Scores and findings are produced by Google Lighthouse via the PageSpeed Insights API, run once for mobile and once for desktop. ' +
     'They describe a single measurement moment and can vary with network conditions, third-party scripts and server load. ' +
-    'This report does not include penetration testing, uptime monitoring or vulnerability scanning; SiteOps does not claim security certification. ' +
+    'This report does not include penetration testing, uptime monitoring or vulnerability scanning; Inspectra Technologies does not claim security certification. ' +
     'Scores are not a guarantee of search ranking or business outcome.',
     { width: W, lineGap: 2 },
   )
@@ -176,7 +176,7 @@ export function buildReportPdf(report, req, website, user) {
     doc.page.margins.bottom = 0
     doc.moveTo(54, y - 8).lineTo(doc.page.width - 54, y - 8).strokeColor(LINE).stroke()
     doc.fillColor(MUTED).font('Helvetica').fontSize(7.5)
-      .text(`SiteOps · From AI-built to business-ready · ${user?.email || ''}`, 54, y, { width: W - 80, lineBreak: false })
+      .text(`Inspectra Technologies · Beyond Logic. Into Possibility. · ${user?.email || 'inspectratechnologies@gmail.com'}`, 54, y, { width: W - 80, lineBreak: false })
       .text(`Page ${i + 1} of ${range.count}`, doc.page.width - 108, y, { width: 54, align: 'right', lineBreak: false })
     doc.page.margins.bottom = margin
   }

@@ -1,9 +1,9 @@
-# SiteOps — Architecture
+# Inspectra Technologies — Architecture
 
-**Tagline:** From AI-built to business-ready.
+**Tagline:** Beyond Logic. Into Possibility.
 
-SiteOps is an India-first website operations platform: customers register sites, request audits,
-and receive professional reports; SiteOps operators run real audits, deliver PDFs and manage accounts.
+Inspectra Technologies is an independent technology venture building intelligent digital products, AI-powered applications, custom software, and website operations: customers register sites, request audits,
+and receive professional reports; operators run real audits, deliver PDFs and manage accounts.
 
 ## 1. System overview
 

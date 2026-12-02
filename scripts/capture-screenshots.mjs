@@ -3,7 +3,7 @@ import fs from 'node:fs'
 
 const BASE = 'http://127.0.0.1:3000'
 const OUT = 'public/screenshots'
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome-headless-shell'
+const EXE = process.env.CHROME_PATH || process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome-headless-shell'
 const admin = fs.readFileSync('data/admin-credentials.txt', 'utf8')
 const ADMIN_EMAIL = admin.match(/^email:\s*(.+)$/m)[1].trim()
 const ADMIN_PASSWORD = admin.match(/^password:\s*(.+)$/m)[1].trim()

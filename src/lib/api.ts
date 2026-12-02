@@ -22,7 +22,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       body: body === undefined ? undefined : JSON.stringify(body),
     })
   } catch {
-    throw new ApiRequestError('Cannot reach the SiteOps API. Check your connection and try again.', 0)
+    throw new ApiRequestError('Cannot reach the Inspectra Technologies API. Check your connection and try again.', 0)
   }
   const ct = res.headers.get('content-type') || ''
   const payload = ct.includes('application/json') ? await res.json().catch(() => null) : await res.text()

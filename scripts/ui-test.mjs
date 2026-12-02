@@ -7,12 +7,16 @@
  */
 import { chromium } from 'playwright-core'
 import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
 const BASE = process.env.WEB_BASE || 'http://127.0.0.1:3000'
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@siteops.in'
 const credFile = 'data/admin-credentials.txt'
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ||
   (fs.existsSync(credFile) ? fs.readFileSync(credFile, 'utf8').match(/^password:\s*(.+)$/m)?.[1] : undefined)
+const SCREENSHOT_DIR = process.env.QA_SCREENSHOT_DIR || path.join(os.tmpdir(), 'siteops-ui-test')
+fs.mkdirSync(SCREENSHOT_DIR, { recursive: true })
 
 const rand = Math.random().toString(36).slice(2, 7)
 const results = []
@@ -30,12 +34,12 @@ page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text(
 page.on('pageerror', (e) => consoleErrors.push(String(e)))
 
 async function shot(name) {
-  await page.screenshot({ path: `/tmp/ui-${name}.png`, fullPage: false })
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, `ui-${name}.png`), fullPage: false })
 }
 
 // ── landing ────────────────────────────────────────────────────────────────
 await page.goto(BASE + '/', { waitUntil: 'networkidle' })
-check('landing renders hero', (await page.locator('h1').first().innerText()).includes('keep it working'))
+check('landing renders hero', (await page.locator('h1').first().innerText()).includes('Built to perform'))
 check('landing has services section', await page.locator('#services').isVisible())
 check('landing shows plans', (await page.locator('#pricing').innerText()).includes('₹4,499'))
 await shot('landing')
@@ -43,7 +47,7 @@ await shot('landing')
 // ── registration ───────────────────────────────────────────────────────────
 await page.getByRole('link', { name: /Start free|Create your account|Start with a free audit/ }).first().click()
 await page.waitForURL('**/register')
-await page.waitForSelector('text=Create your SiteOps account', { timeout: 15000 })
+await page.waitForSelector('text=Create your Inspectra account', { timeout: 15000 })
 check('register page loads', true)
 await page.locator('#name').fill('Asha Rao')
 await page.locator('#email').fill(`ui-${rand}@example.com`)
@@ -119,8 +123,8 @@ await shot('admin-login-denied')
 const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 const mp = await mobile.newPage()
 await mp.goto(BASE + '/', { waitUntil: 'networkidle' })
-check('landing responsive on mobile', (await mp.locator('h1').first().innerText()).includes('keep it working'))
-await mp.screenshot({ path: '/tmp/ui-mobile-landing.png' })
+check('landing responsive on mobile', (await mp.locator('h1').first().innerText()).includes('Built to perform'))
+await mp.screenshot({ path: path.join(SCREENSHOT_DIR, 'ui-mobile-landing.png') })
 await mp.goto(BASE + '/dashboard', { waitUntil: 'networkidle' })
 check('customer app redirects to login when signed out', mp.url().includes('/login'))
 await mobile.close()
@@ -131,23 +135,23 @@ if (ADMIN_PASSWORD) {
   const ap = await adminCtx.newPage()
   await ap.goto(BASE + '/admin/login', { waitUntil: 'networkidle' })
   check('admin login page renders', (await ap.locator('body').innerText()).includes('Operations sign in'))
-  await ap.screenshot({ path: '/tmp/ui-admin-login.png' })
+  await ap.screenshot({ path: path.join(SCREENSHOT_DIR, 'ui-admin-login.png') })
   await ap.locator('#email').fill(ADMIN_EMAIL)
   await ap.locator('#password').fill(ADMIN_PASSWORD)
   await ap.getByRole('button', { name: /^Sign in/ }).click()
   await ap.waitForURL('**/admin', { timeout: 15000 })
   await ap.waitForSelector('text=Admin Dashboard', { timeout: 15000 })
   check('admin dashboard loads', true)
-  await ap.screenshot({ path: '/tmp/ui-admin-dashboard.png' })
+  await ap.screenshot({ path: path.join(SCREENSHOT_DIR, 'ui-admin-dashboard.png') })
   await ap.goto(BASE + '/admin/enquiries', { waitUntil: 'networkidle' })
   check('admin enquiry queue lists customer request', (await ap.locator('body').innerText()).includes('Example Store'))
-  await ap.screenshot({ path: '/tmp/ui-admin-enquiries.png' })
+  await ap.screenshot({ path: path.join(SCREENSHOT_DIR, 'ui-admin-enquiries.png') })
   await ap.goto(BASE + '/admin/logs', { waitUntil: 'networkidle' })
   check('admin activity log renders', /Activity logs?/i.test(await ap.locator('body').innerText()))
-  await ap.screenshot({ path: '/tmp/ui-admin-logs.png' })
+  await ap.screenshot({ path: path.join(SCREENSHOT_DIR, 'ui-admin-logs.png') })
   await ap.goto(BASE + '/admin/customers', { waitUntil: 'networkidle' })
   check('admin customers lists new account', (await ap.locator('body').innerText()).includes(`ui-${rand}@example.com`))
-  await ap.screenshot({ path: '/tmp/ui-admin-customers.png' })
+  await ap.screenshot({ path: path.join(SCREENSHOT_DIR, 'ui-admin-customers.png') })
   await ap.goto(BASE + '/admin/emails', { waitUntil: 'networkidle' })
   check('admin email log renders', /Email (logs|delivery)/i.test(await ap.locator('body').innerText()))
   await adminCtx.close()

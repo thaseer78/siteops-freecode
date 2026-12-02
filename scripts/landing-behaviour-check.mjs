@@ -77,7 +77,7 @@ await annual.click()
 await page.waitForTimeout(350)
 ok('annual pressed after click', (await annual.getAttribute('aria-pressed')) === 'true')
 const annualText = await page.locator('#pricing').innerText()
-ok('annual shows a TODO rather than a guessed price', /TODO/.test(annualText) && !annualText.includes('₹4,499'))
+ok('annual shows ₹44,990 (10 months billed)', annualText.includes('₹44,990') && !annualText.includes('₹4,499'))
 await monthly.click()
 await page.waitForTimeout(350)
 ok('switching back restores ₹4,499', (await page.locator('#pricing').innerText()).includes('₹4,499'))
@@ -92,11 +92,11 @@ const footer = await page.locator('footer').innerText()
 ok('footer has Privacy, Terms and Refund', /Privacy/.test(footer) && /Terms/.test(footer) && /Refund/.test(footer))
 ok('footer has About and Contact', /About/.test(footer) && /Contact/.test(footer))
 ok('public footer hides the operations console', !/Operations console/i.test(footer))
-ok('footer shows TODO company placeholders', /TODO/.test(footer))
+ok('footer shows Inspectra Technologies and official email without TODOs', /Inspectra Technologies/.test(footer) && /inspectratechnologies@gmail\.com/.test(footer) && !/TODO/.test(footer))
 const socials = await page.evaluate(() =>
   [...document.querySelectorAll('footer a[rel*="noopener"] svg path')].length
 )
-ok('footer uses real SVG social icons', socials === 3, String(socials))
+ok('footer omits placeholder social links', socials === 0, String(socials))
 
 /* ── Legal pages resolve ── */
 for (const path of ['/privacy', '/terms', '/refund', '/about', '/contact']) {

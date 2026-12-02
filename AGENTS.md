@@ -1,6 +1,6 @@
 # Project notes
 
-SiteOps — website operations platform (India-first). See `ARCHITECTURE.md` and `docs/SETUP.md`.
+Inspectra Technologies — intelligent digital products, AI-powered applications, custom software, and website operations (India & global). See `ARCHITECTURE.md` and `docs/SETUP.md`.
 
 ## Things to remember
 - **One dev command:** `npm run dev` → `scripts/dev.mjs` starts API (`server/index.mjs`, port 8787)
@@ -20,15 +20,15 @@ SiteOps — website operations platform (India-first). See `ARCHITECTURE.md` and
 - QA: `node scripts/smoke-test.mjs` (API) and `node scripts/ui-test.mjs` (Playwright). Both should pass
   before claiming a change works. `scripts/qa-pdf-fixture.mjs` renders a PDF in a throwaway DB.
 
-## Visual system (Obsidian / Alabaster / Electric Violet)
+## Visual system (Deep Navy / Ice White / Electric Blue)
 - Tokens live in `tailwind.config.js` + `src/index.css`. The `ink` scale and the `surface*/line/page`
   colours are CSS variables (`--ink-900`, `--surface`, …) flipped by `data-theme` on a shell root.
   That is why untouched pages adopted dark mode without edits: sets `data-theme="dark"` on
   `CustomerShell` + `AuthLayout`, and `data-theme="light"` on `AdminShell` and the report container.
   Do not hardcode `bg-white`/`text-ink-900` in a shell — it will not adapt.
-- Palettes: violet `#7C3AED` (hover `#6D28D9`), lavender `#C084FC`/`#A855F7`, tint `#F3E8FF`,
-  dark `#0D0C11` / elevated `#16151D` / hairline `#262432`, light `#FAFAFC` / border `#EAE8F2`.
-  Status: emerald `#10B981`, amber `#F59E0B`, rose `#EF4444`. Font: Plus Jakarta Sans, `tabular-nums`.
+- Palettes: electric blue `#2563EB` (hover `#1D4ED8`), ice blue `#38BDF8`/`#7DD3FC`, tint `#EAF1FB`,
+  dark `#060D1A` / elevated `#0C172B` / hairline `rgba(56, 189, 248, 0.16)`, light `#F4F8FD` / border `#D5E0F0`.
+  Status: emerald `#0F766E` / `#10B981`, amber `#F59E0B`, crimson `#B91C1C`. Font: Plus Jakarta Sans, `tabular-nums`.
 - `bg-*/50` light tints would go invisible on dark shells, so `index.css` remaps the status tints
   inside `[data-theme='dark']`. Add new light-tint utilities there if you use them.
 - Tailwind config lives outside Vite's HMR graph: restart `npm run dev` after editing it, or Vite

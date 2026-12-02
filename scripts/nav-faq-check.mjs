@@ -1,5 +1,5 @@
 import { chromium } from 'playwright-core'
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome-headless-shell'
+const EXE = process.env.CHROME_PATH || process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome-headless-shell'
 const B = await chromium.launch({ args: ['--no-sandbox'], executablePath: EXE })
 let pass = 0, fail = 0
 const ok = (n, c, e = '') => { if (c) { pass++; console.log('  ✓', n) } else { fail++; console.log('  ✗', n, e) } }

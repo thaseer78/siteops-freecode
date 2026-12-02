@@ -217,19 +217,148 @@ function executiveSummary(websiteName, mobile, desktop) {
   return parts.join(' ')
 }
 
+/** Run real HTTP security header & HTTPS checks against a verified public URL. */
+export async function runSecurityChecks(url, timeoutMs = 10000) {
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs)
+  try {
+    let res = await fetch(url, { method: 'HEAD', redirect: 'follow', signal: ctrl.signal })
+    if (res.status === 405 || res.status === 501) {
+      res = await fetch(url, { method: 'GET', redirect: 'follow', signal: ctrl.signal })
+    }
+    const finalUrl = res.url || url
+    const h = res.headers
+    const findings = []
+
+    if (!finalUrl.startsWith('https://')) {
+      findings.push({
+        id: 'security:https',
+        audit_id: 'security-https',
+        category: 'security',
+        strategy: 'desktop',
+        severity: 'Critical',
+        title: 'Site does not enforce HTTPS',
+        description: 'The final URL resolved over unencrypted HTTP instead of HTTPS. Configure an SSL/TLS certificate and redirect HTTP traffic to HTTPS.',
+        display_value: 'HTTP only',
+        score: 0,
+        weight: 8,
+        savings_ms: null,
+        savings_bytes: null,
+      })
+    }
+
+    const hsts = h.get('strict-transport-security')
+    if (finalUrl.startsWith('https://') && !hsts) {
+      findings.push({
+        id: 'security:hsts',
+        audit_id: 'security-hsts',
+        category: 'security',
+        strategy: 'desktop',
+        severity: 'Medium',
+        title: 'Missing Strict-Transport-Security (HSTS) header',
+        description: 'Add a Strict-Transport-Security header so browsers always connect over HTTPS and avoid protocol downgrade attacks.',
+        display_value: 'Missing header',
+        score: 0.4,
+        weight: 4,
+        savings_ms: null,
+        savings_bytes: null,
+      })
+    }
+
+    const csp = h.get('content-security-policy')
+    if (!csp) {
+      findings.push({
+        id: 'security:csp',
+        audit_id: 'security-csp',
+        category: 'security',
+        strategy: 'desktop',
+        severity: 'High',
+        title: 'Missing Content-Security-Policy (CSP) header',
+        description: 'Define a Content-Security-Policy header to restrict where scripts, styles, and frames can load from and reduce XSS exposure.',
+        display_value: 'Missing header',
+        score: 0.3,
+        weight: 5,
+        savings_ms: null,
+        savings_bytes: null,
+      })
+    }
+
+    const xcto = h.get('x-content-type-options')
+    if (!xcto || !xcto.toLowerCase().includes('nosniff')) {
+      findings.push({
+        id: 'security:x-content-type-options',
+        audit_id: 'security-xcto',
+        category: 'security',
+        strategy: 'desktop',
+        severity: 'Medium',
+        title: 'Missing X-Content-Type-Options: nosniff header',
+        description: 'Send X-Content-Type-Options: nosniff to prevent browsers from MIME-sniffing responses away from the declared content type.',
+        display_value: xcto || 'Missing header',
+        score: 0.5,
+        weight: 3,
+        savings_ms: null,
+        savings_bytes: null,
+      })
+    }
+
+    const xfo = h.get('x-frame-options')
+    const hasFrameAncestors = csp && /frame-ancestors/i.test(csp)
+    if (!xfo && !hasFrameAncestors) {
+      findings.push({
+        id: 'security:clickjacking',
+        audit_id: 'security-frame-options',
+        category: 'security',
+        strategy: 'desktop',
+        severity: 'Medium',
+        title: 'Missing clickjacking protection (X-Frame-Options or CSP frame-ancestors)',
+        description: 'Set X-Frame-Options: SAMEORIGIN or CSP frame-ancestors to prevent your pages from being embedded in unauthorized iframes.',
+        display_value: 'Missing header',
+        score: 0.5,
+        weight: 3,
+        savings_ms: null,
+        savings_bytes: null,
+      })
+    }
+
+    if (!h.get('referrer-policy')) {
+      findings.push({
+        id: 'security:referrer-policy',
+        audit_id: 'security-referrer-policy',
+        category: 'security',
+        strategy: 'desktop',
+        severity: 'Medium',
+        title: 'Missing Referrer-Policy header',
+        description: 'Add Referrer-Policy: strict-origin-when-cross-origin to limit URL information shared with third-party origins.',
+        display_value: 'Missing header',
+        score: 0.6,
+        weight: 2,
+        savings_ms: null,
+        savings_bytes: null,
+      })
+    }
+
+    return findings
+  } catch {
+    return []
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /** Run both device strategies and return one normalised object for the report. */
 export async function runDualAudit(url) {
   await assertPublicDns(url)
-  const results = await Promise.allSettled([
+  const [mob, desk, sec] = await Promise.allSettled([
     runPageSpeed(url, 'mobile'),
     runPageSpeed(url, 'desktop'),
+    runSecurityChecks(url),
   ])
-  const [mob, desk] = results
   const mobile = mob.status === 'fulfilled' ? normaliseStrategy(mob.value, { url, strategy: 'mobile' }) : null
   const desktop = desk.status === 'fulfilled' ? normaliseStrategy(desk.value, { url, strategy: 'desktop' }) : null
+  const securityFindings = sec.status === 'fulfilled' ? sec.value : []
   const errors = [mob, desk].filter((r) => r.status === 'rejected').map((r) => r.reason?.message)
   if (!mobile && !desktop) throw new Error(errors[0] || 'PageSpeed Insights returned no result for this URL.')
-  const findings = [...(mobile?.findings || []), ...(desktop?.findings || [])]
+  const findings = [...(mobile?.findings || []), ...(desktop?.findings || []), ...securityFindings]
   const core_metrics = {}
   for (const mid of METRIC_IDS) {
     core_metrics[mid] = { label: mobile?.metrics[mid]?.label || desktop?.metrics[mid]?.label || mid,
@@ -247,7 +376,9 @@ export function persistReport(request, actor, dual) {
   const { mobile, desktop } = dual
   const reportId = id()
   const legacyScores = mobile?.scores || desktop?.scores || {}
-  const legacyOverall = mobile?.overall ?? desktop?.overall ?? null
+  const legacyOverall = mobile?.overall != null && desktop?.overall != null
+    ? Math.round((mobile.overall + desktop.overall) / 2)
+    : mobile?.overall ?? desktop?.overall ?? null
   const website = one('SELECT * FROM websites WHERE id = ?', request.website_id)
   const summary = executiveSummary(website?.display_name || website?.name || request.url, mobile, desktop)
   run(

@@ -117,23 +117,36 @@ app.use((err, _req, res, _next) => {
 })
 
 /* Static web app (production build) or redirect to Vite in development. */
+const staticDist = express.static(DIST)
 function serveSpa(req, res, next) {
   if (fs.existsSync(path.join(DIST, 'index.html'))) {
-    if (req.path.startsWith('/assets/')) return res.sendFile(path.join(DIST, req.path))
-    return res.sendFile(path.join(DIST, 'index.html'))
+    return staticDist(req, res, () => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return next()
+      return res.sendFile(path.join(DIST, 'index.html'))
+    })
   }
   if (req.path === '/') return res.redirect(`http://localhost:${WEB_PORT}/`)
   res.status(404).send(`<!doctype html><body style="font-family:system-ui;padding:40px;line-height:1.6">
-    <h2>SiteOps API is running</h2><p>The web app is served by Vite in development.</p>
+    <h2>Inspectra Technologies API is running</h2><p>The web app is served by Vite in development.</p>
     <p>Open <a href="http://localhost:${WEB_PORT}/">http://localhost:${WEB_PORT}/</a>, or run <code>npm run build</code> and restart to serve the built app from this port.</p></body>`)
 }
 app.use(serveSpa)
 
-app.listen(API_PORT, '0.0.0.0', () => {
-  console.log(`[siteops] API listening on http://0.0.0.0:${API_PORT}`)
-  if (process.env.NODE_ENV === 'production' || process.env.SERVE_WEB === '1') {
-    app.listen(WEB_PORT, '0.0.0.0', () => console.log(`[siteops] web on http://0.0.0.0:${WEB_PORT}`))
+const serveWeb = process.env.NODE_ENV === 'production' || process.env.SERVE_WEB === '1'
+if (serveWeb) {
+  const explicitApiPort = process.env.API_PORT ? Number(process.env.API_PORT) : null
+  app.listen(WEB_PORT, '0.0.0.0', () => {
+    console.log(`[inspectra] web + API listening on http://0.0.0.0:${WEB_PORT}`)
+  })
+  if (explicitApiPort && explicitApiPort !== WEB_PORT) {
+    app.listen(explicitApiPort, '0.0.0.0', () => {
+      console.log(`[inspectra] API listening on http://0.0.0.0:${explicitApiPort}`)
+    })
   }
-})
+} else {
+  app.listen(API_PORT, '0.0.0.0', () => {
+    console.log(`[inspectra] API listening on http://0.0.0.0:${API_PORT}`)
+  })
+}
 
 process.on('SIGTERM', () => process.exit(0))

@@ -64,7 +64,7 @@ export function RegisterPage() {
   }
 
   return (
-    <AuthLayout title="Create your SiteOps account" subtitle="Free to start. Register a website and request your first audit.">
+    <AuthLayout title="Create your Inspectra account" subtitle="Free to start. Register a website and request your first audit.">
       <form onSubmit={submit} className="space-y-4" noValidate>
         <InlineError message={error} />
         <Field label="Full name" htmlFor="name">
@@ -85,7 +85,7 @@ export function RegisterPage() {
           </Field>
         </div>
         <p className="text-[11.5px] leading-relaxed text-ink-500">
-          By creating an account you agree to SiteOps using Google PageSpeed Insights to measure your website.
+          By creating an account you agree to Inspectra Technologies using Google PageSpeed Insights to measure your website.
           Reports describe a single measurement and are not a security certification.
         </p>
         <button type="submit" disabled={busy} className="btn-primary w-full py-3">

@@ -116,7 +116,11 @@ r = await req(A, 'POST', '/api/v1/auth/admin/login', { email, password: 'GoodPas
 ok('customer cannot use admin login', r.status === 403)
 
 // audit runs must fail honestly (no key) and never auto-email a report
-await new Promise((res) => setTimeout(res, 4500))
+for (let i = 0; i < 15; i++) {
+  r = await req(A, 'GET', `/api/v1/audit-requests/${reqId}`)
+  if (['completed', 'failed'].includes(r.json?.request?.status)) break
+  await new Promise((res) => setTimeout(res, 1000))
+}
 r = await req(A, 'GET', `/api/v1/audit-requests/${reqId}`)
 ok('audit reached a terminal status', ['completed', 'failed'].includes(r.json?.request?.status), r.json?.request?.status)
 if (r.json?.request?.status === 'failed') {

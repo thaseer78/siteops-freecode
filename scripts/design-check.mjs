@@ -1,6 +1,5 @@
 import { chromium } from 'playwright-core'
 import fs from 'node:fs'
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome-headless-shell'
 const BASE = process.env.WEB_BASE || 'http://127.0.0.1:3000'
 let pass = 0, fail = 0
 const ok = (n, c, extra = '') => { if (c) { pass++; console.log('  ✓', n) } else { fail++; console.log('  ✗', n, extra) } }
@@ -8,7 +7,7 @@ const rgb = (s) => s.match(/\d+/g)?.slice(0, 3).map(Number) || []
 const near = (s, [r, g, b], tol = 14) => { const c = rgb(s); return c.length === 3 && Math.abs(c[0]-r) <= tol && Math.abs(c[1]-g) <= tol && Math.abs(c[2]-b) <= tol }
 const dark = (s) => { const c = rgb(s); return c.length === 3 && (0.299*c[0] + 0.587*c[1] + 0.114*c[2]) < 60 }
 
-const b = await chromium.launch({ args: ['--no-sandbox'], executablePath: EXE })
+const b = await chromium.launch({ args: ['--no-sandbox'], ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) })
 const ctx = await b.newContext({ viewport: { width: 1440, height: 1000 } })
 const p = await ctx.newPage()
 await p.goto(BASE + '/', { waitUntil: 'networkidle' })
@@ -21,10 +20,10 @@ const nav = await p.evaluate(() => {
   const cta = [...h.querySelectorAll('a')].find(a => /Start free|dashboard/i.test(a.textContent))
   return { bg: getComputedStyle(h).backgroundColor, links, ctaRadius: cta ? getComputedStyle(cta).borderRadius : 'none', ctaBg: cta ? getComputedStyle(cta).backgroundColor : 'none' }
 })
-ok('nav is obsidian dark', dark(nav.bg), nav.bg)
+ok('nav is deep navy', dark(nav.bg), nav.bg)
 ok('nav links match spec', ['Services','Features','Pricing','FAQ'].every(l => nav.links.some(x => x.includes(l))), nav.links.join(','))
-ok('nav CTA is pill shaped', parseFloat(nav.ctaRadius) >= 100, nav.ctaRadius)
-ok('nav CTA is electric violet', near(nav.ctaBg, [124, 58, 237]), nav.ctaBg)
+ok('nav CTA is rounded', parseFloat(nav.ctaRadius) >= 6, nav.ctaRadius)
+ok('nav CTA is ice blue', near(nav.ctaBg, [56, 189, 248]), nav.ctaBg)
 
 // hero
 const hero = await p.evaluate(() => {
@@ -49,10 +48,10 @@ const hero = await p.evaluate(() => {
     tracking: getComputedStyle(h1).letterSpacing,
   }
 })
-ok('hero is obsidian dark', dark(hero.bg), hero.bg)
+ok('hero is deep navy', dark(hero.bg), hero.bg)
 ok('hero headline is white', near(hero.h1Color, [255,255,255]), hero.h1Color)
-ok('hero accent line is lavender gradient', /192, 132, 252|196, 181, 253|245, 243, 255|167, 139, 250/.test(hero.accent), hero.accent)
-ok('hero primary CTA is lavender pill (#D8B4FE)', parseFloat(hero.primaryRadius) >= 100 && near(hero.primaryBtn, [216,180,254], 12), `${hero.primaryBtn} r=${hero.primaryRadius}`)
+ok('hero accent line is ice-blue gradient', /56, 189, 248|96, 165, 250|255, 255, 255/.test(hero.accent), hero.accent)
+ok('hero primary CTA is ice blue (#38BDF8)', parseFloat(hero.primaryRadius) >= 6 && near(hero.primaryBtn, [56,189,248], 12), `${hero.primaryBtn} r=${hero.primaryRadius}`)
 ok('hero secondary CTA is bordered', rgb(hero.ghostBorder).length === 3 && !near(hero.ghostBorder, [0,0,0], 5), hero.ghostBorder)
 ok('headline has tight tracking', parseFloat(hero.tracking) < -0.5, hero.tracking)
 
@@ -69,12 +68,12 @@ const adv = await p.evaluate(() => {
   const s = document.querySelector('#features')
   const grid = s.querySelector('#services')
   const cards = grid ? grid.querySelectorAll(':scope > div') : []
-  const iconBadge = s.querySelector('.bg-\\[\\#F3E8FF\\]')
+  const iconBadge = s.querySelector('.bg-primary-50')
   return { bg: getComputedStyle(s).backgroundColor, cardCount: cards.length, iconBg: iconBadge ? getComputedStyle(iconBadge).backgroundColor : 'none', iconColor: iconBadge ? getComputedStyle(iconBadge).color : 'none' }
 })
-ok('advantage section is light alabaster', near(adv.bg, [250,250,252], 8), adv.bg)
+ok('advantage section is light ice-white', near(adv.bg, [244,248,253], 8), adv.bg)
 ok('advantage bento has seven cards', adv.cardCount === 7, String(adv.cardCount))
-ok('icon badge is lavender tint with violet icon', near(adv.iconBg, [243,232,255], 10) && near(adv.iconColor, [109,40,217], 20), `${adv.iconBg} / ${adv.iconColor}`)
+ok('icon badge is ice-blue tint with electric-blue icon', near(adv.iconBg, [239,246,255], 10) && near(adv.iconColor, [29,78,216], 20), `${adv.iconBg} / ${adv.iconColor}`)
 
 // how it works dark
 const how = await p.evaluate(() => {
@@ -85,7 +84,7 @@ const how = await p.evaluate(() => {
 })
 ok('how-it-works is dark', dark(how.bg), how.bg)
 ok('four numbered steps', how.steps === 4, String(how.steps))
-ok('step badges are electric violet', near(how.stepBg, [124,58,237]), how.stepBg)
+ok('step badges are ice blue', near(how.stepBg, [56,189,248]), how.stepBg)
 
 // pricing
 const pricing = await p.evaluate(() => {
@@ -115,11 +114,11 @@ const pricing = await p.evaluate(() => {
     thirdPrice: last ? (last.innerText.match(/₹[\d,]+|Custom/) || ['none'])[0] : 'none',
   }
 })
-ok('pricing section is light', near(pricing.bg, [250,250,252], 8), pricing.bg)
+ok('pricing section is ice-blue tint', near(pricing.bg, [234,241,251], 8), pricing.bg)
 ok('three pricing cards', pricing.count === 3, String(pricing.count))
 ok('growth card carries the rotating conic border', /conic-border/.test(pricing.midCls) && /conic-gradient/.test(pricing.midBefore), `${pricing.midCls}`)
-ok('growth card has lavender tint', near(pricing.midBg, [250,245,255], 8), pricing.midBg)
-ok('growth button is solid violet', near(pricing.midBtnBg, [109,40,217], 20), pricing.midBtnBg)
+ok('growth card has deep navy surface', near(pricing.midBg, [6,13,26], 8), pricing.midBg)
+ok('growth button is ice blue', near(pricing.midBtnBg, [56,189,248], 20), pricing.midBtnBg)
 ok('most popular badge present', pricing.badge)
 ok('growth price is ₹4,499', pricing.text.includes('₹4,499'), '')
 ok('old price gone', !pricing.text.includes('2,499'))
@@ -132,7 +131,7 @@ const faq = await p.evaluate(() => {
     const bg = getComputedStyle(d).backgroundColor
     const c = bg.match(/\d+/g)?.map(Number) || []
     const lum = c.length === 3 ? 0.299*c[0]+0.587*c[1]+0.114*c[2] : 999
-    return d.className.includes('rounded-3xl') && lum < 40
+    return d.className.includes('rounded-xl') && lum < 40
   })
   return {
     bg: getComputedStyle(s).backgroundColor,
@@ -142,11 +141,11 @@ const faq = await p.evaluate(() => {
     ctaText: darkCard ? darkCard.innerText : '',
   }
 })
-ok('faq section is light', near(faq.bg, [250,250,252], 8), faq.bg)
+ok('faq section is light', near(faq.bg, [244,248,253], 8), faq.bg)
 ok('faq accordions present', faq.faqs >= 5, String(faq.faqs))
 ok('faq rows use + icons', faq.plusIcons >= 5, String(faq.plusIcons))
 ok('cta card is dark', dark(faq.ctaBg), faq.ctaBg)
-ok('cta copy matches spec', /Ready to optimise your website/i.test(faq.ctaText), faq.ctaText.slice(0, 40))
+ok('cta copy matches spec', /Ready to build or optimise/i.test(faq.ctaText), faq.ctaText.slice(0, 40))
 
 // footer dark
 const foot = await p.evaluate(() => {
@@ -154,8 +153,8 @@ const foot = await p.evaluate(() => {
   const social = f.querySelectorAll('.rounded-full').length
   return { bg: getComputedStyle(f).backgroundColor, social }
 })
-ok('footer is obsidian dark', dark(foot.bg), foot.bg)
-ok('footer has social icons', foot.social >= 3, String(foot.social))
+ok('footer is deep navy', dark(foot.bg), foot.bg)
+ok('footer has no placeholder social icons', foot.social === 0, String(foot.social))
 
 await ctx.close()
 await b.close()

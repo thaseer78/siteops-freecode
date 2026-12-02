@@ -1,6 +1,7 @@
 import { chromium } from 'playwright-core'
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome-headless-shell'
+const EXE = process.env.CHROME_PATH || process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome-headless-shell'
 const B = await chromium.launch({ args: ['--no-sandbox'], executablePath: EXE })
+const BASE = process.env.WEB_BASE || 'http://127.0.0.1:3000'
 let pass = 0, fail = 0
 const ok = (n, c, e = '') => { if (c) { pass++; console.log('  ✓', n, e ? `(${e})` : '') } else { fail++; console.log('  ✗', n, e) } }
 
@@ -19,7 +20,7 @@ await p.addInitScript(() => {
     }
   }).observe({ type: 'layout-shift', buffered: true })
 })
-await p.goto('http://127.0.0.1:3000/', { waitUntil: 'networkidle' })
+await p.goto(BASE, { waitUntil: 'networkidle' })
 // Scroll the whole page slowly so every reveal + count-up + chart fires.
 const h = await p.evaluate(() => document.documentElement.scrollHeight)
 for (let y = 0; y < h; y += 320) {
@@ -45,7 +46,7 @@ ok('interactive targets >= 24px', small.length === 0, JSON.stringify(small))
 /* ── reduced motion: everything visible, no running animations ── */
 const rm = await B.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' })
 const rp = await rm.newPage()
-await rp.goto('http://127.0.0.1:3000/', { waitUntil: 'networkidle' })
+await rp.goto(BASE, { waitUntil: 'networkidle' })
 await rp.waitForTimeout(700)
 const rmInfo = await rp.evaluate(() => {
   const hidden = []

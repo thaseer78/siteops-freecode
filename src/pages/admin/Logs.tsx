@@ -68,11 +68,11 @@ export default function AdminLogs() {
         <div className="card overflow-hidden">
           <ul className="divide-y divide-ink-900/[.05]">
             {rows.map((r) => (
-              <li key={r.id} className="flex flex-wrap items-start gap-3 px-5 py-3">
+              <li key={r.id} className="flex flex-wrap items-start gap-3 px-4 py-3 sm:px-5">
                 <span className={`chip shrink-0 ${TONE[r.action] || 'bg-ink-900/[.05] text-ink-700'}`}>{r.action.replace(/_/g, ' ')}</span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-[12.5px] text-ink-800">
-                    <span className="font-medium">{r.actor_email || 'system'}</span>
+                <div className="min-w-[180px] flex-1">
+                  <p className="break-words text-[12.5px] text-ink-800">
+                    <span className="break-all font-medium">{r.actor_email || 'system'}</span>
                     {r.actor_role && <span className="text-ink-500"> · {r.actor_role.replace('_', ' ')}</span>}
                     {r.entity_type && <span className="text-ink-500"> · {r.entity_type}{r.entity_id ? ` ${r.entity_id.slice(0, 8)}` : ''}</span>}
                   </p>

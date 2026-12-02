@@ -39,7 +39,7 @@ const AdminEnquiryDetail = lazy(() => import('./pages/admin/EnquiryDetail'))
 const AdminReportDetail = lazy(() => import('./pages/admin/ReportDetail'))
 const AdminLogs = lazy(() => import('./pages/admin/Logs'))
 
-function FullPageLoader({ label = 'Loading SiteOps…' }: { label?: string }) {
+function FullPageLoader({ label = 'Loading Inspectra Technologies…' }: { label?: string }) {
   return (
     <div className="grid min-h-screen place-items-center bg-page">
       <div className="flex flex-col items-center gap-4">
@@ -67,6 +67,13 @@ function RequireAdmin({ children }: { children: ReactNode }) {
   if (loading) return <FullPageLoader label="Checking access…" />
   if (!user) return <Navigate to={`/admin/login?next=${encodeURIComponent(location.pathname)}`} replace />
   if (!isStaff(user)) return <Navigate to="/admin/login" replace />
+  return <>{children}</>
+}
+
+function RequireSuperAdmin({ children }: { children: ReactNode }) {
+  const { user, loading } = useAuth()
+  if (loading) return <FullPageLoader label="Checking access…" />
+  if (user?.role !== 'super_admin') return <Navigate to="/admin" replace />
   return <>{children}</>
 }
 
@@ -143,7 +150,7 @@ export default function App() {
               <Route path="emails" element={<AdminEmails />} />
               <Route path="logs" element={<AdminLogs />} />
               <Route path="activity" element={<AdminActivity />} />
-              <Route path="staff" element={<AdminTeam />} />
+              <Route path="staff" element={<RequireSuperAdmin><AdminTeam /></RequireSuperAdmin>} />
             </Route>
 
             <Route path="*" element={<NotFound />} />

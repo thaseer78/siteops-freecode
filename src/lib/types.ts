@@ -40,8 +40,9 @@ export interface AuditRequest {
   customer_notes?: string | null
   audit_scope?: string
   status: AuditStatus
+  enquiry_status?: 'new' | 'contacted' | 'qualified' | 'quoted' | 'closed' | 'spam'
   priority: 'low' | 'normal' | 'high'
-  strategy: 'mobile' | 'desktop'
+  strategy: 'mobile' | 'desktop' | 'both'
   customer_note: string | null
   error: string | null
   requested_at: string

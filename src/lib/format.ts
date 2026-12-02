@@ -74,4 +74,5 @@ export const categoryLabel: Record<string, string> = {
   accessibility: 'Accessibility',
   'best-practices': 'Best practices',
   seo: 'SEO',
+  security: 'Security',
 }

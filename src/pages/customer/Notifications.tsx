@@ -78,7 +78,7 @@ export default function NotificationsPage() {
       )}
       <p className="mt-4 text-center text-[11.5px] text-ink-500">
         Email preferences are managed in <Link to="/dashboard/settings" className="font-medium underline">Profile & settings</Link>.
-        Push notifications require the SiteOps mobile app.
+        Push notifications require the Inspectra Technologies mobile app.
       </p>
     </div>
   )

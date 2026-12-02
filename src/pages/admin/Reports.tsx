@@ -35,7 +35,7 @@ export function AdminReports() {
 
   async function download(r: AdminReport) {
     setBusy(r.id)
-    try { await downloadFile(`/admin/reports/${r.id}/pdf`, `SiteOps-${r.website_name.replace(/[^a-z0-9]+/gi, '-')}.pdf`) }
+    try { await downloadFile(`/admin/reports/${r.id}/pdf`, `Inspectra-${r.website_name.replace(/[^a-z0-9]+/gi, '-')}.pdf`) }
     catch (e) { push({ kind: 'error', title: 'PDF failed', body: (e as Error).message }) } finally { setBusy(null) }
   }
 

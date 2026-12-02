@@ -52,7 +52,7 @@ export default function AdminReportDetail() {
   async function download() {
     setBusy('download')
     try {
-      await downloadFile(`/admin/reports/${id}/pdf`, `SiteOps-${(data?.report.website_name || 'report').replace(/[^a-z0-9]+/gi, '-')}.pdf`)
+      await downloadFile(`/admin/reports/${id}/pdf`, `Inspectra-${(data?.report.website_name || 'report').replace(/[^a-z0-9]+/gi, '-')}.pdf`)
     } catch (e) { push({ kind: 'error', title: 'Download failed', body: (e as Error).message }) } finally { setBusy(null) }
   }
   async function preview() {
@@ -107,9 +107,11 @@ export default function AdminReportDetail() {
       <PageHeader eyebrow={`Report for ${enquiry.website_name}`} title={prettyHost(report.url)}
         subtitle={`${enquiry.customer} · ${enquiry.email} · measured ${formatDate(report.audited_at || report.fetched_at, true)}`}
         actions={<>
-          <button className="btn-ghost" onClick={generate} disabled={busy === 'pdf'}>
-            {busy === 'pdf' ? <><Spinner size={13} /> Generating…</> : <><Wand2 size={14} /> Generate PDF</>}
-          </button>
+          {canOperate && (
+            <button className="btn-ghost" onClick={generate} disabled={busy === 'pdf'}>
+              {busy === 'pdf' ? <><Spinner size={13} /> Generating…</> : <><Wand2 size={14} /> Generate PDF</>}
+            </button>
+          )}
           <button className="btn-ghost" onClick={download} disabled={busy === 'download'}><Download size={14} /> Download</button>
           <button className="btn-ghost" onClick={() => preview()} disabled={busy === 'preview'}><FileText size={14} /> Preview</button>
         </>} />

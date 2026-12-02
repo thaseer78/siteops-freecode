@@ -5,7 +5,6 @@ import { Reveal, useInView, useSpotlight } from './motion'
 import { plans, type Plan } from './data'
 import { DrawnTick } from './HowItWorks'
 
-/** Monthly / annual switch. The annual price is a TODO, so annual shows a note. */
 function BillingToggle({
   period,
   onChange,
@@ -17,7 +16,7 @@ function BillingToggle({
     <div
       role="group"
       aria-label="Billing period"
-      className="mt-7 inline-flex items-center gap-1 rounded-full border border-[#E4E0F0] bg-white p-1 shadow-[0_2px_10px_rgba(17,12,34,.05)]"
+      className="mt-7 inline-flex items-center gap-1 rounded-lg border border-line bg-surface p-1 shadow-sm"
     >
       {(['monthly', 'annual'] as const).map((p) => {
         const active = period === p
@@ -27,13 +26,15 @@ function BillingToggle({
             type="button"
             onClick={() => onChange(p)}
             aria-pressed={active}
-            className={`rounded-full px-4 py-2 text-[14px] font-semibold transition-colors ${
-              active ? 'bg-[#111827] text-white' : 'text-[#4B4B57] hover:bg-[#F4F2FA]'
+            className={`rounded-md px-4 py-2 text-[13.5px] font-semibold transition-colors ${
+              active ? 'bg-[#060D1A] text-[#F8FAFC]' : 'text-ink-600 hover:text-ink-900'
             }`}
           >
             {p === 'monthly' ? 'Monthly' : 'Annual'}
             {p === 'annual' && (
-              <span className="ml-1.5 text-[12.5px] font-medium text-[#6D28D9]">TODO</span>
+              <span className={`ml-1.5 font-mono text-[11px] font-semibold ${active ? 'text-[#38BDF8]' : 'text-primary-700'}`}>
+                2 months free
+              </span>
             )}
           </button>
         )
@@ -42,30 +43,31 @@ function BillingToggle({
   )
 }
 
-function PriceLine({ plan, period }: { plan: Plan; period: 'monthly' | 'annual' }) {
+function PriceLine({ plan, period, featured }: { plan: Plan; period: 'monthly' | 'annual'; featured: boolean }) {
   if (plan.monthly === null) {
     return (
-      <p className="mt-5 font-display text-[34px] font-bold leading-none text-[#111827]">{plan.priceLabel}</p>
+      <p className={`mt-5 font-display text-[34px] font-bold leading-none tabular-nums tracking-[-0.03em] ${featured ? 'text-[#F8FAFC]' : 'text-ink-900'}`}>
+        {plan.priceLabel}
+      </p>
     )
   }
   if (period === 'annual') {
-    // No annual figure exists yet: be explicit rather than guessing a discount.
     return (
-      <p className="mt-5 flex items-baseline gap-2">
-        <span className="rounded-md border border-dashed border-[#C4B5FD] bg-[#F5F3FF] px-2 py-1 font-display text-[20px] font-bold text-[#5B21B6]">
-          TODO
+      <p className="mt-5 flex flex-wrap items-baseline gap-x-1.5">
+        <span className={`font-mono text-[34px] font-bold leading-none tabular-nums tracking-[-0.03em] ${featured ? 'text-[#38BDF8]' : 'text-ink-900'}`}>
+          {plan.annualPriceLabel || `₹${(plan.monthly * 10).toLocaleString('en-IN')}`}
         </span>
-        <span className="text-[14px] font-medium text-[#4B4B57]">annual price</span>
+        <span className={`text-[13.5px] font-medium ${featured ? 'text-[#CBD5E1]' : 'text-ink-500'}`}>/yr</span>
+        <span className={`font-mono text-[11.5px] ${featured ? 'text-[#7DD3FC]' : 'text-primary-700'}`}>(10 mo · 2 mo free)</span>
       </p>
     )
   }
   return (
     <p className="mt-5 flex flex-wrap items-baseline gap-x-1.5">
-      <span className="font-display text-[34px] font-bold leading-none tracking-[-.02em] text-[#111827]">
+      <span className={`font-mono text-[34px] font-bold leading-none tabular-nums tracking-[-0.03em] ${featured ? 'text-[#38BDF8]' : 'text-ink-900'}`}>
         {plan.priceLabel}
       </span>
-      <span className="text-[14px] font-medium text-[#4B4B57]">{plan.unit}</span>
-      <span className="text-[14px] font-medium text-[#4B4B57]">+ GST</span>
+      <span className={`text-[13.5px] font-medium ${featured ? 'text-[#CBD5E1]' : 'text-ink-500'}`}>{plan.unit}</span>
     </p>
   )
 }
@@ -80,30 +82,33 @@ function PlanCard({ plan, period, index }: { plan: Plan; period: 'monthly' | 'an
       <div
         ref={spot.ref}
         onPointerMove={spot.onPointerMove}
-        className={[
-          'relative flex h-full w-full flex-col rounded-2xl p-6 lg:p-7',
+        className={`spot-card relative flex h-full w-full flex-col rounded-xl p-6 lg:p-7 ${
           featured
-            ? 'conic-border border-2 border-transparent bg-[#FAF5FF] shadow-[0_28px_70px_-38px_rgba(124,58,237,.65)]'
-            : 'border border-[#E4E0F0] bg-white shadow-[0_2px_12px_rgba(17,12,34,.04)]',
-        ].join(' ')}
+            ? 'conic-border bg-[#060D1A] text-[#F8FAFC] shadow-lift lg:-mt-3'
+            : 'border border-line bg-surface text-ink-900 shadow-card'
+        }`}
       >
         {featured && (
-          <span className="badge-shimmer absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-[#6D28D9] px-3.5 py-1 text-[12.5px] font-bold uppercase tracking-[.06em] text-white shadow-glow">
+          <span className="badge-shimmer absolute -top-3 left-1/2 -translate-x-1/2 rounded-md border border-[#38BDF8]/40 bg-[#38BDF8] px-3.5 py-1 font-mono text-[11px] font-bold uppercase tracking-[.08em] text-[#060D1A]">
             Most popular
           </span>
         )}
 
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-[17px] font-bold tracking-[-.01em] text-[#111827]">{plan.name}</h3>
-          {featured && <Star size={15} className="fill-[#7C3AED] text-[#7C3AED]" aria-hidden="true" />}
+          <h3 className={`font-display text-[19px] font-bold tracking-[-.01em] ${featured ? 'text-[#F8FAFC]' : 'text-ink-900'}`}>
+            {plan.name}
+          </h3>
+          {featured && <Star size={16} className="fill-[#38BDF8] text-[#38BDF8]" aria-hidden="true" />}
         </div>
-        <p className="mt-1.5 min-h-[42px] text-[14px] leading-relaxed text-[#4B4B57]">{plan.blurb}</p>
+        <p className={`mt-1.5 min-h-[42px] text-[14px] leading-relaxed ${featured ? 'text-[#CBD5E1]' : 'text-ink-600'}`}>
+          {plan.blurb}
+        </p>
 
-        <PriceLine plan={plan} period={period} />
+        <PriceLine plan={plan} period={period} featured={featured} />
 
-        <ul className="mt-6 flex-1 space-y-2.5">
+        <ul className={`mt-6 flex-1 divide-y ${featured ? 'divide-white/[.08] border-t border-white/[.08]' : 'divide-line border-t border-line'}`}>
           {plan.features.map((f, i) => (
-            <li key={f} className="flex gap-2.5 text-[14px] leading-relaxed text-[#3F3F4A]">
+            <li key={f} className={`flex gap-2.5 py-2.5 text-[13.5px] leading-relaxed ${featured ? 'text-[#E2E8F0]' : 'text-ink-700'}`}>
               <DrawnTick delay={index * 2 + i} />
               <span>{f}</span>
             </li>
@@ -111,8 +116,10 @@ function PlanCard({ plan, period, index }: { plan: Plan; period: 'monthly' | 'an
         </ul>
 
         {plan.note && (
-          <p className="mt-5 flex gap-2 rounded-lg border border-dashed border-[#D6CCF5] bg-white/70 px-3 py-2 text-[14px] leading-relaxed text-[#4B4B57]">
-            <Info size={13} className="mt-0.5 shrink-0 text-[#6D28D9]" aria-hidden="true" />
+          <p className={`mt-5 flex gap-2 rounded-lg border border-dashed px-3 py-2.5 text-[13px] leading-relaxed ${
+            featured ? 'border-[#38BDF8]/30 bg-white/[.03] text-[#CBD5E1]' : 'border-line bg-surface2 text-ink-600'
+          }`}>
+            <Info size={14} className={`mt-0.5 shrink-0 ${featured ? 'text-[#38BDF8]' : 'text-primary-700'}`} aria-hidden="true" />
             <span>{plan.note}</span>
           </p>
         )}
@@ -120,25 +127,22 @@ function PlanCard({ plan, period, index }: { plan: Plan; period: 'monthly' | 'an
         {plan.ctaHref.startsWith('/') ? (
           <Link
             to={plan.ctaHref}
-            className={[
-              'group/cta mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-[15px] font-semibold transition-colors',
+            className={`group/cta mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-3 text-[14.5px] font-semibold transition ${
               featured
-                ? 'bg-[#6D28D9] text-white shadow-glow hover:bg-[#5B21B6]'
-                : // Ghost buttons use a solid border + full-strength text for 4.5:1.
-                  'border-2 border-[#4B4B57] text-[#111827] hover:border-[#6D28D9] hover:bg-[#F5F3FF]',
-            ].join(' ')}
+                ? 'bg-[#38BDF8] text-[#060D1A] hover:bg-[#7DD3FC]'
+                : 'border border-line bg-surface2 text-ink-900 hover:border-ink-400 hover:bg-surface3'
+            }`}
           >
             {plan.cta} <ArrowRight size={16} className="cta-arrow" />
           </Link>
         ) : (
           <a
             href={plan.ctaHref}
-            className={[
-              'group/cta mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-[15px] font-semibold transition-colors',
+            className={`group/cta mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-3 text-[14.5px] font-semibold transition ${
               featured
-                ? 'bg-[#6D28D9] text-white shadow-glow hover:bg-[#5B21B6]'
-                : 'border-2 border-[#4B4B57] text-[#111827] hover:border-[#6D28D9] hover:bg-[#F5F3FF]',
-            ].join(' ')}
+                ? 'bg-[#38BDF8] text-[#060D1A] hover:bg-[#7DD3FC]'
+                : 'border border-line bg-surface2 text-ink-900 hover:border-ink-400 hover:bg-surface3'
+            }`}
           >
             {plan.cta} <ArrowRight size={16} className="cta-arrow" />
           </a>
@@ -152,21 +156,22 @@ export default function Pricing() {
   const [period, setPeriod] = useState<'monthly' | 'annual'>('monthly')
 
   return (
-    <section id="pricing" className="relative scroll-mt-24 overflow-hidden bg-alabaster">
-      <div aria-hidden="true" className="lavender-glow pointer-events-none absolute inset-0" />
-      <div className="shell relative py-16 lg:py-28">
+    <section id="pricing" className="relative scroll-mt-24 overflow-hidden border-t border-line bg-surface2">
+      <div className="shell relative py-16 lg:py-24">
         <div className="mx-auto max-w-2xl text-center">
-          <span className="eyebrow-light">Pricing</span>
-          <h2 className="mt-5 font-display text-[32px] font-bold leading-[1.08] tracking-[-.03em] text-[#111827] sm:text-[42px]">
+          <p className="mb-3 inline-flex items-center gap-2 rounded-md border border-primary-200 bg-primary-50 px-2.5 py-1 font-mono text-[11px] font-semibold uppercase tracking-[.1em] text-primary-700">
+            Pricing
+          </p>
+          <h2 className="font-display text-[32px] font-bold leading-[1.06] tracking-[-0.03em] text-ink-900 sm:text-[42px]">
             Simple, transparent pricing.
           </h2>
-          <p className="mt-3 text-[16px] leading-relaxed text-[#3F3F4A]">
+          <p className="mt-3 text-[16px] leading-[1.6] text-ink-600">
             Start on Free, upgrade when the reports start paying for themselves.
           </p>
           <BillingToggle period={period} onChange={setPeriod} />
         </div>
 
-        <div className="mt-10 grid items-stretch gap-5 lg:mt-12 lg:grid-cols-3">
+        <div className="mt-12 grid items-stretch gap-5 lg:mt-14 lg:grid-cols-3">
           {plans.map((plan, i) => (
             <Reveal key={plan.name} delay={i} className="h-full">
               <PlanCard plan={plan} period={period} index={i} />
@@ -174,7 +179,7 @@ export default function Pricing() {
           ))}
         </div>
 
-        <p className="mt-7 text-center text-[14px] leading-relaxed text-[#3F3F4A]">
+        <p className="mt-8 text-center text-[13.5px] leading-relaxed text-ink-500">
           All prices in INR, exclusive of GST. Every account keeps unlimited report history. Retainers are
           quoted after the first audit, so scope follows real findings rather than a guess.
         </p>

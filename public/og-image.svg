@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" fill="none">
+  <rect width="1200" height="630" fill="#060D1A"/>
+  <defs>
+    <radialGradient id="glow1" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(260 120) rotate(35) scale(520 380)">
+      <stop stop-color="#38BDF8" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#060D1A" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(980 520) rotate(-25) scale(480 340)">
+      <stop stop-color="#2563EB" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#060D1A" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#glow1)"/>
+  <rect width="1200" height="630" fill="url(#glow2)"/>
+  <g transform="translate(96, 175)">
+    <rect width="88" height="88" rx="18" fill="#0C172B" stroke="#38BDF8" stroke-opacity="0.45" stroke-width="2"/>
+    <polygon points="44,16 70,44 44,72 18,44" stroke="#7DD3FC" stroke-width="3.5" stroke-linejoin="round" fill="#2563EB" fill-opacity="0.2"/>
+    <path d="M19 52C29 33 59 33 69 36" stroke="#38BDF8" stroke-width="4.5" stroke-linecap="round"/>
+    <circle cx="44" cy="44" r="5.5" fill="#E0F2FE"/>
+  </g>
+  <text x="96" y="340" fill="#F8FAFC" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="60" font-weight="800" letter-spacing="-1.5">Inspectra Technologies</text>
+  <text x="96" y="395" fill="#38BDF8" font-family="ui-monospace, monospace" font-size="24" font-weight="600" letter-spacing="3">BEYOND LOGIC. INTO POSSIBILITY.</text>
+  <text x="96" y="460" fill="#CBD5E1" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="24">Intelligent Digital Products · AI Automation · Custom Software · Website Operations</text>
+  <text x="96" y="535" fill="#94A3B8" font-family="ui-monospace, monospace" font-size="20">inspectratechnologies@gmail.com</text>
+</svg>

@@ -43,7 +43,7 @@ export function LoginPage({ admin = false }: { admin?: boolean }) {
       mode={admin ? 'admin' : 'customer'}
       title={admin ? 'Operations sign in' : 'Welcome back'}
       subtitle={admin
-        ? 'Restricted to SiteOps staff accounts. Customer accounts cannot access this console.'
+        ? 'Restricted to Inspectra Technologies staff accounts. Customer accounts cannot access this console.'
         : 'Sign in to manage your websites, audits and reports.'}
     >
       <form onSubmit={submit} className="space-y-4" noValidate>
@@ -86,7 +86,7 @@ export function LoginPage({ admin = false }: { admin?: boolean }) {
       </form>
       {!admin && (
         <p className="mt-6 text-center text-[12.5px] text-ink-500">
-          New to SiteOps? <Link to="/register" className="font-semibold text-ink-900 hover:underline">Create a free account</Link>
+          New to Inspectra Technologies? <Link to="/register" className="font-semibold text-ink-900 hover:underline">Create a free account</Link>
         </p>
       )}
     </AuthLayout>

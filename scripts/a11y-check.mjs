@@ -1,6 +1,7 @@
 import { chromium } from 'playwright-core'
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome-headless-shell'
+const EXE = process.env.CHROME_PATH || process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome-headless-shell'
 const B = await chromium.launch({ args: ['--no-sandbox'], executablePath: EXE })
+const BASE = process.env.WEB_BASE || 'http://127.0.0.1:3000'
 let pass = 0, fail = 0
 const ok = (n, c, e = '') => { if (c) { pass++; console.log('  ✓', n) } else { fail++; console.log('  ✗', n, e) } }
 
@@ -52,7 +53,7 @@ const audit = async (page, label) => {
 }
 
 const d = await (await B.newContext({ viewport: { width: 1440, height: 1000 } })).newPage()
-await d.goto('http://127.0.0.1:3000/', { waitUntil: 'networkidle' })
+await d.goto(BASE, { waitUntil: 'networkidle' })
 await d.waitForTimeout(1500)
 // reveal everything so nothing is judged at opacity 0
 const H = await d.evaluate(() => document.documentElement.scrollHeight)
@@ -61,7 +62,7 @@ await d.waitForTimeout(700)
 await audit(d, 'desktop')
 
 const m = await (await B.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage()
-await m.goto('http://127.0.0.1:3000/', { waitUntil: 'networkidle' })
+await m.goto(BASE, { waitUntil: 'networkidle' })
 await m.waitForTimeout(1200)
 const H2 = await m.evaluate(() => document.documentElement.scrollHeight)
 for (let y = 0; y < H2; y += 400) { await m.evaluate((v) => window.scrollTo(0, v), y); await m.waitForTimeout(90) }

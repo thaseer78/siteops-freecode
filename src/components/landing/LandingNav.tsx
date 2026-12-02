@@ -13,15 +13,6 @@ const LINKS = [
   { label: 'FAQ', href: '#faq' },
 ]
 
-/**
- * Landing navbar.
- *
- * Desktop (md+): brand left, section links inline, account actions right.
- * Mobile: brand left, `Start free` still visible, everything else moves into a
- * right-hand drawer. The drawer traps Tab, closes on Escape or scrim click,
- * and returns focus to the trigger — `aria-expanded` / `aria-controls` are wired
- * to the same ids the drawer uses.
- */
 export default function LandingNav() {
   const { user } = useAuth()
   const location = useLocation()
@@ -35,12 +26,10 @@ export default function LandingNav() {
     triggerRef.current?.focus()
   }, [])
 
-  // Route changes (e.g. tapping "Sign in") must not leave the drawer open.
   useEffect(() => {
     setOpen(false)
   }, [location.pathname, location.hash])
 
-  // Escape to close, and keep Tab inside the drawer while it is open.
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
@@ -67,7 +56,6 @@ export default function LandingNav() {
       }
     }
     document.addEventListener('keydown', onKey)
-    // Focus the first control so keyboard users land inside the drawer.
     const t = window.setTimeout(() => {
       panelRef.current?.querySelector<HTMLElement>('a[href], button')?.focus()
     }, 60)
@@ -77,7 +65,6 @@ export default function LandingNav() {
     }
   }, [open, close])
 
-  // Lock background scrolling while the drawer is open.
   useEffect(() => {
     if (!open) return
     const prev = document.body.style.overflow
@@ -92,12 +79,12 @@ export default function LandingNav() {
   return (
     <>
       <header
-        className={`sticky top-0 z-50 border-b bg-obsidian/85 border-white/[.06] transition-colors duration-300 ${
+        className={`sticky top-0 z-50 border-b border-white/[.08] bg-[#060D1A]/95 text-[#F8FAFC] transition-all duration-300 ${
           scrolled ? 'nav-scrolled' : ''
         }`}
       >
         <div className="shell flex h-16 items-center gap-6 lg:h-[72px]">
-          <Link to="/" aria-label="SiteOps home" className="shrink-0">
+          <Link to="/" aria-label="Inspectra Technologies home" className="shrink-0">
             <Logo light />
           </Link>
 
@@ -106,18 +93,18 @@ export default function LandingNav() {
               <a
                 key={l.href}
                 href={l.href}
-                className="rounded-md py-2 text-[14px] font-medium text-[#C4C2CE] transition-colors hover:text-white focus-visible:text-white"
+                className="py-2 text-[13.5px] font-medium text-[#CBD5E1] transition-colors hover:text-[#38BDF8]"
               >
                 {l.label}
               </a>
             ))}
           </nav>
 
-          <div className="ml-auto flex items-center gap-2 sm:gap-3">
+          <div className="ml-auto flex items-center gap-2.5 sm:gap-3">
             {dashboardHref ? (
               <Link
                 to={dashboardHref}
-                className="pill-cta bg-primary-600 px-4 text-[14px] text-white hover:bg-primary-700 focus-visible:outline-none"
+                className="inline-flex items-center gap-2 rounded-lg bg-[#38BDF8] px-4 py-2 text-[13.5px] font-semibold text-[#060D1A] transition hover:bg-[#7DD3FC]"
               >
                 Open dashboard <ArrowRight size={15} />
               </Link>
@@ -125,13 +112,13 @@ export default function LandingNav() {
               <>
                 <Link
                   to="/login"
-                  className="hidden rounded-full px-3 py-2 text-[14px] font-medium text-[#C4C2CE] transition-colors hover:text-white sm:inline-flex"
+                  className="hidden rounded-lg px-3 py-2 text-[13.5px] font-medium text-[#CBD5E1] transition-colors hover:text-white sm:inline-flex"
                 >
                   Sign in
                 </Link>
                 <Link
                   to="/register"
-                  className="pill-cta bg-primary-600 px-4 text-[14px] text-white shadow-glow transition-colors hover:bg-primary-700 sm:px-5"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#38BDF8] px-4 py-2 text-[13.5px] font-semibold text-[#060D1A] transition hover:bg-[#7DD3FC] sm:px-5"
                 >
                   Start free <ArrowRight size={15} />
                 </Link>
@@ -142,7 +129,7 @@ export default function LandingNav() {
                   aria-expanded={open}
                   aria-controls="landing-mobile-drawer"
                   aria-label="Open menu"
-                  className="grid h-10 w-10 place-items-center rounded-full border border-white/15 text-white transition-colors hover:border-white/35 hover:bg-white/[.06] lg:hidden"
+                  className="grid h-10 w-10 place-items-center rounded-lg border border-[#38BDF8]/25 bg-[#0C172B] text-[#F8FAFC] transition-colors hover:border-[#38BDF8] lg:hidden"
                 >
                   <Menu size={18} />
                 </button>
@@ -152,11 +139,10 @@ export default function LandingNav() {
         </div>
       </header>
 
-      {/* Drawer — rendered only when open, so it never adds layout or tab stops. */}
       {open && (
         <div className="fixed inset-0 z-[55] lg:hidden" role="presentation">
           <div
-            className="drawer-scrim absolute inset-0 bg-black/65"
+            className="drawer-scrim absolute inset-0 bg-black/70 backdrop-blur-sm"
             data-open={open}
             onClick={close}
             aria-hidden="true"
@@ -168,38 +154,38 @@ export default function LandingNav() {
             aria-modal="true"
             aria-label="Site navigation"
             data-open={open}
-            className="drawer-panel absolute inset-y-0 right-0 flex w-[86%] max-w-[340px] flex-col border-l border-white/10 bg-[#120E1D] px-5 pb-6 pt-4 shadow-[-30px_0_60px_-40px_rgba(0,0,0,.9)]"
+            className="drawer-panel absolute inset-y-0 right-0 flex w-[86%] max-w-[340px] flex-col border-l border-[#38BDF8]/20 bg-[#060D1A] px-5 pb-6 pt-4 text-[#F8FAFC]"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between border-b border-white/[.08] pb-4">
               <Logo light />
               <button
                 type="button"
                 onClick={close}
                 aria-label="Close menu"
-                className="grid h-10 w-10 place-items-center rounded-full border border-white/15 text-white transition-colors hover:border-white/35 hover:bg-white/[.06]"
+                className="grid h-10 w-10 place-items-center rounded-lg border border-[#38BDF8]/25 bg-[#0C172B] text-[#F8FAFC] transition-colors hover:border-[#38BDF8]"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <nav aria-label="Sections" className="mt-8 flex flex-col">
+            <nav aria-label="Sections" className="mt-6 flex flex-col">
               {LINKS.map((l) => (
                 <a
                   key={l.href}
                   href={l.href}
                   onClick={() => setOpen(false)}
-                  className="rounded-lg px-2 py-3.5 text-[16px] font-medium text-[#D6D4DE] transition-colors hover:bg-white/[.05] hover:text-white"
+                  className="border-b border-white/[.07] px-2 py-3.5 text-[15.5px] font-medium text-[#E2E8F0] transition-colors hover:text-[#38BDF8]"
                 >
                   {l.label}
                 </a>
               ))}
             </nav>
 
-            <div className="mt-6 border-t border-white/10 pt-5">
+            <div className="mt-6 pt-2">
               {dashboardHref ? (
                 <Link
                   to={dashboardHref}
-                  className="pill-cta w-full bg-primary-600 text-[15px] text-white hover:bg-primary-700"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#38BDF8] px-4 py-3 text-[14.5px] font-semibold text-[#060D1A] transition hover:bg-[#7DD3FC]"
                   onClick={() => setOpen(false)}
                 >
                   Open dashboard <ArrowRight size={15} />
@@ -209,14 +195,14 @@ export default function LandingNav() {
                   <Link
                     to="/login"
                     onClick={() => setOpen(false)}
-                    className="pill-cta w-full border border-white/20 text-[15px] text-white hover:bg-white/[.06]"
+                    className="inline-flex w-full items-center justify-center rounded-lg border border-[#38BDF8]/25 bg-[#0C172B] px-4 py-3 text-[14.5px] font-semibold text-[#F8FAFC] transition hover:border-[#38BDF8]"
                   >
                     Sign in
                   </Link>
                   <Link
                     to="/register"
                     onClick={() => setOpen(false)}
-                    className="pill-cta w-full bg-primary-600 text-[15px] text-white hover:bg-primary-700"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#38BDF8] px-4 py-3 text-[14.5px] font-semibold text-[#060D1A] transition hover:bg-[#7DD3FC]"
                   >
                     Start free <ArrowRight size={15} />
                   </Link>
@@ -224,7 +210,7 @@ export default function LandingNav() {
               )}
             </div>
 
-            <p className="mt-auto pt-6 text-[12.5px] leading-relaxed text-[#A9A6B8]">
+            <p className="mt-auto pt-6 font-mono text-[11.5px] leading-relaxed text-[#94A3B8]">
               Audits use Google PageSpeed Insights. No security certification is claimed.
             </p>
           </div>

@@ -2,7 +2,7 @@ import express from 'express'
 import { all, one, run, id, audit } from '../db.mjs'
 import { requireAuth, isAdmin, limiter } from '../auth.mjs'
 import { sendMail, templates, baseUrl } from '../mail.mjs'
-import { notify } from '../notify.mjs'
+import { notify, notifyStaff } from '../notify.mjs'
 import { runDualAudit, persistReport, sendPush, assertPublicHost, assertPublicDns } from '../audit.mjs'
 import { reportFile } from '../pdf.mjs'
 
@@ -88,7 +88,7 @@ export function reportShape(r) {
 export function requestShape(r) {
   if (!r) return null
   const {
-    internal_admin_notes, assigned_admin_id, ...rest
+    internal_admin_notes, assigned_admin_id, enquiry_status, ...rest
   } = r
   return {
     ...rest,
@@ -260,6 +260,12 @@ router.post(['/audit-requests', '/websites/:id/audits'], auditLimit, async (req,
     body: `We're auditing ${hostOf(site.url)} on mobile and desktop. Results appear under Reports once complete.`,
     link: '/dashboard/requests',
   })
+  notifyStaff({
+    type: 'enquiry',
+    title: 'New audit enquiry',
+    body: `${req.user.full_name} requested an audit for ${hostOf(site.url)}`,
+    link: `/admin/enquiries/${requestId}`,
+  })
   sendPush(req.user.id, 'Audit request received', `${site.name} is queued for a mobile + desktop audit.`)
   const prefs = safe(req.user.notification_prefs, {})
   if (prefs.email_audits !== false) {
@@ -312,6 +318,12 @@ export async function executeAudit(requestId, actor, base) {
       message, requestId,
     )
     audit(actor, 'AUDIT_FAILED', 'audit_requests', requestId, { error: message.slice(0, 300) })
+    notifyStaff({
+      type: 'audit_failed',
+      title: 'Audit failed',
+      body: `${hostOf(request.url)} failed: ${message.slice(0, 140)}`,
+      link: `/admin/enquiries/${requestId}`,
+    })
     throw err
   }
 }
@@ -397,7 +409,7 @@ router.get('/reports/:id/pdf', async (req, res, next) => {
     const name = (generated.website?.display_name || generated.website?.name || 'site').replace(/[^a-z0-9]+/gi, '-')
     const date = String(generated.report.audited_at || generated.report.fetched_at || '').slice(0, 10)
     res.setHeader('Content-Type', 'application/pdf')
-    res.setHeader('Content-Disposition', `attachment; filename="SiteOps-${name}-${date}.pdf"`)
+    res.setHeader('Content-Disposition', `attachment; filename="Inspectra-${name}-${date}.pdf"`)
     res.send(generated.buf)
   } catch (err) { next(err) }
 })

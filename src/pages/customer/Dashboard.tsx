@@ -23,21 +23,21 @@ function HealthTrend({ points }: { points: Array<{ overall: number | null }> }) 
     <svg viewBox={`0 0 ${w} ${h}`} className="mt-5 h-[150px] w-full" role="img" aria-label="Website health trend">
       <defs>
         <linearGradient id="healthFill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#A855F7" stopOpacity="0.45" />
-          <stop offset="100%" stopColor="#7C3AED" stopOpacity="0" />
+          <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.38" />
+          <stop offset="100%" stopColor="#2563EB" stopOpacity="0" />
         </linearGradient>
         <linearGradient id="healthLine" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stopColor="#7C3AED" />
-          <stop offset="100%" stopColor="#C084FC" />
+          <stop offset="0%" stopColor="#2563EB" />
+          <stop offset="100%" stopColor="#38BDF8" />
         </linearGradient>
       </defs>
       {[0, 25, 50, 75, 100].map((g) => (
-        <line key={g} x1={pad} x2={w - pad} y1={y(g)} y2={y(g)} stroke="#262432" strokeWidth="1" strokeDasharray="3 5" />
+        <line key={g} x1={pad} x2={w - pad} y1={y(g)} y2={y(g)} stroke="rgba(56,189,248,0.12)" strokeWidth="1" strokeDasharray="3 5" />
       ))}
       <path d={area} fill="url(#healthFill)" />
       <path d={line} fill="none" stroke="url(#healthLine)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
       {values.map((v, i) => (
-        <circle key={i} cx={pad + i * step} cy={y(v)} r="3.5" fill="#0F0E13" stroke="#C084FC" strokeWidth="2" />
+        <circle key={i} cx={pad + i * step} cy={y(v)} r="3.5" fill="#060D1A" stroke="#38BDF8" strokeWidth="2" />
       ))}
     </svg>
   )
@@ -74,11 +74,11 @@ export default function CustomerDashboard() {
     <div className="animate-rise">
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[.09em] text-primary-300">Overview</p>
-          <h1 className="mt-1.5 text-[26px] font-bold leading-tight tracking-[-.025em] text-white sm:text-[30px]">
+          <p className="font-mono text-[11px] font-semibold uppercase tracking-[.12em] text-[#38BDF8]">Overview</p>
+          <h1 className="mt-1.5 font-display text-[26px] font-bold leading-tight tracking-[-.025em] text-[#F8FAFC] sm:text-[30px]">
             Welcome back, {user?.full_name?.split(' ')[0]}!
           </h1>
-          <p className="mt-1.5 text-[13.5px] leading-relaxed text-[#A1A1AA]">
+          <p className="mt-1.5 text-[13.5px] leading-relaxed text-[#CBD5E1]">
             {websites.length
               ? 'Here’s where your websites stand today and what needs attention next.'
               : 'Add your first website to start measuring performance, SEO and accessibility.'}
@@ -87,8 +87,8 @@ export default function CustomerDashboard() {
         <div className="flex items-center gap-2">
           <Link to="/dashboard/websites?add=1" className="btn-primary"><Plus size={15} /> Add website</Link>
           {websites.length > 0 && <Link to="/dashboard/websites" className="btn-ghost">Request audit <ArrowRight size={15} /></Link>}
-          <span className="ml-1 grid h-10 w-10 place-items-center rounded-full bg-gradient-to-br from-primary-500 to-primary-700 text-[13px] font-bold text-white ring-2 ring-primary-500/25">
-            {initials(user?.full_name || 'S')}
+          <span className="ml-1 grid h-10 w-10 place-items-center rounded-lg bg-gradient-to-br from-[#38BDF8] to-[#2563EB] font-mono text-[13px] font-bold text-[#060D1A] ring-1 ring-[#38BDF8]/40">
+            {initials(user?.full_name || 'I')}
           </span>
         </div>
       </div>
@@ -150,12 +150,12 @@ export default function CustomerDashboard() {
                 <span className="ml-auto text-[11.5px] text-[#71717A]">{formatDate(recentReports[0].fetched_at)}</span>
               </div>
               <HealthTrend points={recentReports} />
-              <ul className="mt-4 divide-y divide-[#262432]">
+              <ul className="mt-4 divide-y divide-line">
                 {websites.slice(0, 4).map((w) => {
                   const tone = scoreTone(w.latest_score)
                   return (
                     <li key={w.id} className="flex items-center gap-3.5 py-3">
-                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-[13px] font-bold tabular-nums" style={{ background: 'rgba(124,58,237,.14)', color: '#C084FC' }}>
+                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-[#38BDF8]/25 bg-[#38BDF8]/12 font-mono text-[13px] font-bold text-[#38BDF8] tabular-nums">
                         {w.latest_score ?? '—'}
                       </span>
                       <div className="min-w-0 flex-1">
@@ -208,31 +208,31 @@ export default function CustomerDashboard() {
       <div className="mt-4 grid gap-4 lg:grid-cols-3">
         {/* Recent reports */}
         <div className="card lg:col-span-2">
-          <div className="flex items-center justify-between border-b border-[#262432] px-5 py-4">
-            <h2 className="text-[15px] font-semibold text-white">Recent reports</h2>
-            <Link to="/dashboard/reports" className="text-[12px] font-semibold text-primary-300 hover:text-primary-200">All reports →</Link>
+          <div className="flex items-center justify-between border-b border-line px-5 py-4">
+            <h2 className="font-display text-[15.5px] font-bold text-[#F8FAFC]">Recent reports</h2>
+            <Link to="/dashboard/reports" className="text-[12px] font-semibold text-[#38BDF8] hover:text-[#BAE6FD]">All reports →</Link>
           </div>
           {recentReports.length === 0 ? (
-            <div className="px-5 py-10 text-center text-[13px] text-[#A1A1AA]">Reports will appear here once an audit completes.</div>
+            <div className="px-5 py-10 text-center text-[13px] text-[#94A3B8]">Reports will appear here once an audit completes.</div>
           ) : (
             <div className="overflow-x-auto scrollbar-thin">
               <table className="w-full min-w-[520px]">
-                <thead><tr className="border-b border-[#262432]">
+                <thead><tr className="border-b border-line">
                   <th className="table-head">Website</th><th className="table-head">Overall</th>
                   <th className="table-head">Perf</th><th className="table-head">SEO</th><th className="table-head">Date</th><th className="table-head" />
                 </tr></thead>
-                <tbody className="divide-y divide-[#262432]">
+                <tbody className="divide-y divide-line">
                   {recentReports.map((r) => (
                     <tr key={r.id} className="transition hover:bg-white/[.03]">
                       <td className="table-cell">
-                        <p className="font-medium text-white">{r.website_name}</p>
-                        <p className="text-[11.5px] text-[#71717A]">{prettyHost(r.url)} · {r.strategy}</p>
+                        <p className="font-medium text-[#F8FAFC]">{r.website_name}</p>
+                        <p className="font-mono text-[11px] text-[#94A3B8]">{prettyHost(r.url)} · {r.strategy}</p>
                       </td>
                       <td className="table-cell"><span className={`chip ${scoreTone(r.overall).bg} ${scoreTone(r.overall).text}`}>{r.overall ?? '—'}</span></td>
-                      <td className="table-cell tabular-nums text-[#A1A1AA]">{r.performance ?? '—'}</td>
-                      <td className="table-cell tabular-nums text-[#A1A1AA]">{r.seo ?? '—'}</td>
-                      <td className="table-cell whitespace-nowrap text-[#71717A]">{formatDate(r.fetched_at)}</td>
-                      <td className="table-cell text-right"><Link to={`/dashboard/reports/${r.id}`} className="text-[12.5px] font-semibold text-primary-300 hover:underline">Open</Link></td>
+                      <td className="table-cell font-mono tabular-nums text-[#CBD5E1]">{r.performance ?? '—'}</td>
+                      <td className="table-cell font-mono tabular-nums text-[#CBD5E1]">{r.seo ?? '—'}</td>
+                      <td className="table-cell whitespace-nowrap text-[#94A3B8]">{formatDate(r.fetched_at)}</td>
+                      <td className="table-cell text-right"><Link to={`/dashboard/reports/${r.id}`} className="text-[12.5px] font-semibold text-[#38BDF8] hover:underline">Open</Link></td>
                     </tr>
                   ))}
                 </tbody>
@@ -243,23 +243,23 @@ export default function CustomerDashboard() {
 
         {/* Activity timeline */}
         <div className="card">
-          <div className="flex items-center justify-between border-b border-[#262432] px-5 py-4">
-            <h2 className="text-[15px] font-semibold text-white">Recent Activity</h2>
-            <Link to="/dashboard/notifications" className="text-[#71717A] transition hover:text-white" aria-label="All notifications"><Bell size={15} /></Link>
+          <div className="flex items-center justify-between border-b border-line px-5 py-4">
+            <h2 className="font-display text-[15.5px] font-bold text-[#F8FAFC]">Recent Activity</h2>
+            <Link to="/dashboard/notifications" className="text-[#94A3B8] transition hover:text-[#F8FAFC]" aria-label="All notifications"><Bell size={15} /></Link>
           </div>
           {notifications.length === 0 ? (
-            <p className="px-5 py-10 text-center text-[13px] text-[#A1A1AA]">No activity yet.</p>
+            <p className="px-5 py-10 text-center text-[13px] text-[#94A3B8]">No activity yet.</p>
           ) : (
             <ul className="relative px-5 py-4">
-              <span className="absolute bottom-6 left-[27px] top-6 w-px bg-[#262432]" aria-hidden />
+              <span className="absolute bottom-6 left-[27px] top-6 w-px bg-line" aria-hidden />
               {notifications.slice(0, 5).map((n, i) => (
                 <li key={n.id} className="relative pb-4 pl-6 last:pb-0">
-                  <span className="absolute left-0 top-1.5 h-2 w-2 rounded-full ring-4 ring-plum-800"
-                    style={{ background: ['#10B981', '#A855F7', '#F59E0B', '#C084FC', '#10B981'][i % 5] }} />
+                  <span className="absolute left-0 top-1.5 h-2 w-2 rounded-full ring-4 ring-[#0C172B]"
+                    style={{ background: ['#10B981', '#38BDF8', '#F59E0B', '#2563EB', '#10B981'][i % 5] }} />
                   <Link to={n.link || '/dashboard/notifications'} className="block">
-                    <p className="text-[12.5px] font-semibold leading-snug text-white">{n.title}</p>
-                    <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-relaxed text-[#A1A1AA]">{n.body}</p>
-                    <p className="mt-1 text-[10.5px] tabular-nums text-[#71717A]">{timeAgo(n.created_at)}</p>
+                    <p className="text-[12.5px] font-semibold leading-snug text-[#F8FAFC]">{n.title}</p>
+                    <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-relaxed text-[#CBD5E1]">{n.body}</p>
+                    <p className="mt-1 font-mono text-[10.5px] tabular-nums text-[#94A3B8]">{timeAgo(n.created_at)}</p>
                   </Link>
                 </li>
               ))}
@@ -276,13 +276,13 @@ export default function CustomerDashboard() {
           { to: '/dashboard/settings', label: 'Notification settings', body: 'Control audit and report emails.', icon: CalendarClock },
         ].map((a) => (
           <Link key={a.label} to={a.to}
-            className="group flex items-center gap-3.5 rounded-2xl border border-[#262432] bg-gradient-to-br from-primary-600/[.14] to-transparent p-4 transition hover:border-primary-500/40 hover:from-primary-600/[.22]">
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-primary-600/15 text-primary-300 transition group-hover:bg-primary-600 group-hover:text-white"><a.icon size={17} /></span>
+            className="group flex items-center gap-3.5 rounded-xl border border-[#38BDF8]/20 bg-gradient-to-br from-[#38BDF8]/[0.08] to-transparent p-4 transition hover:border-[#38BDF8]/45 hover:from-[#38BDF8]/[0.14]">
+            <span className="grid h-10 w-10 place-items-center rounded-lg border border-[#38BDF8]/25 bg-[#38BDF8]/12 text-[#38BDF8] transition group-hover:bg-[#38BDF8] group-hover:text-[#060D1A]"><a.icon size={17} /></span>
             <span className="flex-1">
-              <span className="block text-[13px] font-semibold text-white">{a.label}</span>
-              <span className="block text-[11.5px] text-[#A1A1AA]">{a.body}</span>
+              <span className="block text-[13px] font-semibold text-[#F8FAFC]">{a.label}</span>
+              <span className="block text-[11.5px] text-[#CBD5E1]">{a.body}</span>
             </span>
-            <ArrowUpRight size={15} className="text-[#71717A] transition group-hover:text-primary-300" />
+            <ArrowUpRight size={15} className="text-[#94A3B8] transition group-hover:text-[#38BDF8]" />
           </Link>
         ))}
       </div>

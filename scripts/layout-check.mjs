@@ -109,7 +109,7 @@ async function probe(width, height) {
       stepLists: stepLists.length,
       footerCols: footerGrid ? cols(cs(footerGrid).gridTemplateColumns) : 0,
       price4499: document.body.innerText.includes('₹4,499'),
-      plusGst: document.body.innerText.includes('+ GST'),
+      plusGst: document.body.innerText.includes('Applicable taxes'),
       hamburger: (() => {
         const b = document.querySelector('header button[aria-controls="landing-mobile-drawer"]')
         return b ? cs(b).display !== 'none' : false
