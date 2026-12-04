@@ -8,16 +8,17 @@
 import os from 'node:os'
 import path from 'node:path'
 process.env.DATA_DIR = process.env.DATA_DIR || path.join(os.tmpdir(), 'siteops-qa')
-const { db, run, id, one } = await import('../server/db.mjs')
+const { initDb, closeDb, run, id, one } = await import('../server/db.mjs')
 const { buildReportPdf, reportBundle } = await import('../server/pdf.mjs')
 const fs = await import('node:fs')
+await initDb()
 
 const rand = Math.random().toString(36).slice(2, 8)
 const uid = id(), wid = id(), rid = id(), aid = id()
-run(`INSERT INTO users (id,email,password_hash,full_name,role,email_verified_at) VALUES (?,?,?,?, 'customer',datetime('now'))`,
+await run(`INSERT INTO users (id,email,password_hash,full_name,role,email_verified_at) VALUES (?,?,?,?, 'customer',CURRENT_TIMESTAMP)`,
   uid, `qa-${rand}@example.com`, 'x', 'Asha Rao')
-run(`INSERT INTO websites (id,user_id,name,url) VALUES (?,?,?,?)`, wid, uid, 'Kaveri Crafts', 'https://kavericrafts.example')
-run(`INSERT INTO audit_requests (id,website_id,user_id,status,strategy,completed_at) VALUES (?,?,?, 'completed','mobile',datetime('now'))`,
+await run(`INSERT INTO websites (id,user_id,name,url) VALUES (?,?,?,?)`, wid, uid, 'Kaveri Crafts', 'https://kavericrafts.example')
+await run(`INSERT INTO audit_requests (id,website_id,user_id,status,strategy,completed_at) VALUES (?,?,?, 'completed','mobile',CURRENT_TIMESTAMP)`,
   aid, wid, uid)
 const findings = {
   findings: [
@@ -34,7 +35,7 @@ const findings = {
     { title: 'Add a meta description', category: 'seo', detail: 'Write a 140–160 character description of the page for search result snippets.', impact: '' },
   ],
 }
-run(`INSERT INTO audit_reports (id,audit_request_id,website_id,user_id,url,strategy,performance,seo,accessibility,best_practices,overall,findings,metrics,lighthouse_version)
+await run(`INSERT INTO audit_reports (id,audit_request_id,website_id,user_id,url,strategy,performance,seo,accessibility,best_practices,overall,findings,metrics,lighthouse_version)
      VALUES (?,?,?,?,?, 'mobile',46,83,71,92,73,?,?, '12.2.1')`,
   rid, aid, wid, uid, 'https://kavericrafts.example', JSON.stringify(findings),
   JSON.stringify({
@@ -43,10 +44,10 @@ run(`INSERT INTO audit_reports (id,audit_request_id,website_id,user_id,url,strat
     'total-blocking-time': { label: 'Total Blocking Time', value: '410 ms', score: 0.6 },
     'cumulative-layout-shift': { label: 'Cumulative Layout Shift', value: '0.02', score: 0.99 },
   }))
-const report = reportBundle(rid)
-const buf = await buildReportPdf(report, one('SELECT * FROM audit_requests WHERE id=?', aid),
-  one('SELECT * FROM websites WHERE id=?', wid), one('SELECT * FROM users WHERE id=?', uid))
+const report = await reportBundle(rid)
+const buf = await buildReportPdf(report, await one('SELECT * FROM audit_requests WHERE id=?', aid),
+  await one('SELECT * FROM websites WHERE id=?', wid), await one('SELECT * FROM users WHERE id=?', uid))
 const outPath = path.join(os.tmpdir(), 'siteops-qa-report.pdf')
 fs.writeFileSync(outPath, buf)
 console.log(`QA PDF written: ${outPath} (${buf.length} bytes)`)
-db.close()
+await closeDb()

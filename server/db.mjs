@@ -1,20 +1,120 @@
-import { DatabaseSync } from 'node:sqlite'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import pg from 'pg'
+
+try { process.loadEnvFile?.() } catch { /* .env is optional */ }
+
+const rawDriver = (process.env.DB_DRIVER || (process.env.DATABASE_URL ? 'postgres' : 'sqlite')).toLowerCase().trim()
+export const dbDriver = rawDriver === 'pg' ? 'postgres' : rawDriver
+if (!['sqlite', 'postgres'].includes(dbDriver)) {
+  throw new Error(`Unsupported DB_DRIVER "${process.env.DB_DRIVER}". Use "sqlite" or "postgres".`)
+}
+export const isPostgres = dbDriver === 'postgres'
 
 const DATA_DIR = process.env.DATA_DIR || path.resolve(process.cwd(), 'data')
-fs.mkdirSync(DATA_DIR, { recursive: true })
 const DB_PATH = path.join(DATA_DIR, 'siteops.db')
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-export const db = new DatabaseSync(DB_PATH)
-db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
+export const isUuid = (value) => typeof value === 'string' && UUID_RE.test(value)
 
-/* The schema below is the canonical shape for a new database. It is a superset of
-   the pre-upgrade tables: every legacy column the application already used is kept,
-   alongside the columns the operations spec requires. Existing databases are
-   upgraded by migrate() further down, which never drops data. */
-const SCHEMA = `
+const txStorage = new AsyncLocalStorage()
+
+/** Convert SQLite `?` placeholders to PostgreSQL `$1, $2, ...` outside literals and SQL comments. */
+export function toPgSql(sql) {
+  let out = ''
+  let index = 0
+  let inSingleQuote = false
+  let inDoubleQuote = false
+  let inLineComment = false
+  let inBlockComment = false
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i]
+    const next = sql[i + 1]
+    if (inLineComment) {
+      out += ch
+      if (ch === '\n') inLineComment = false
+      continue
+    }
+    if (inBlockComment) {
+      out += ch
+      if (ch === '*' && next === '/') {
+        out += '/'
+        i++
+        inBlockComment = false
+      }
+      continue
+    }
+    if (inSingleQuote) {
+      out += ch
+      if (ch === "'" && next === "'") {
+        out += "'"
+        i++
+      } else if (ch === "'") {
+        inSingleQuote = false
+      }
+      continue
+    }
+    if (inDoubleQuote) {
+      out += ch
+      if (ch === '"' && next === '"') {
+        out += '"'
+        i++
+      } else if (ch === '"') {
+        inDoubleQuote = false
+      }
+      continue
+    }
+    if (ch === '-' && next === '-') {
+      out += '--'
+      i++
+      inLineComment = true
+      continue
+    }
+    if (ch === '/' && next === '*') {
+      out += '/*'
+      i++
+      inBlockComment = true
+      continue
+    }
+    if (ch === "'") {
+      out += ch
+      inSingleQuote = true
+      continue
+    }
+    if (ch === '"') {
+      out += ch
+      inDoubleQuote = true
+      continue
+    }
+    if (ch === '?') {
+      index += 1
+      out += `$${index}`
+      continue
+    }
+    out += ch
+  }
+  return out
+}
+
+let sqliteDb = null
+let pgPool = null
+
+function initSqlite() {
+  if (sqliteDb) return sqliteDb
+  // Loaded dynamically so PostgreSQL deployments do not require node:sqlite unless selected.
+  throw new Error('Call initDb() before querying SQLite.')
+}
+
+async function setupSqlite() {
+  if (sqliteDb) return sqliteDb
+  const { DatabaseSync } = await import('node:sqlite')
+  fs.mkdirSync(DATA_DIR, { recursive: true })
+  const db = new DatabaseSync(DB_PATH)
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
+
+  const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   email TEXT NOT NULL UNIQUE,
@@ -106,7 +206,6 @@ CREATE TABLE IF NOT EXISTS audit_reports (
   failure_reason TEXT,
   pdf_file_path TEXT,
   audited_at TEXT,
-  -- legacy scalar columns: kept so older rows and exports stay readable
   performance INTEGER,
   seo INTEGER,
   accessibility INTEGER,
@@ -225,127 +324,150 @@ CREATE TABLE IF NOT EXISTS email_tokens (
   used_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 `
-db.exec(SCHEMA)
+  db.exec(SCHEMA)
 
-/* ── additive migration for databases created before the upgrade ────────── */
-const columnsOf = (table) => {
-  try { return new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name)) }
-  catch { return new Set() }
-}
-const addColumn = (table, name, ddl) => {
-  const cols = columnsOf(table)
-  if (cols.size === 0 || cols.has(name)) return false
-  db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${ddl}`)
-  return true
-}
-const tableExists = (t) => !!db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(t)
-
-/** audit_requests and audit_reports need new CHECK constraints, which SQLite can
- *  only change by rebuilding the table. Rows are copied, never discarded. */
-function rebuildAuditRequests() {
-  const sql = db.prepare(`SELECT sql FROM sqlite_master WHERE type='table' AND name='audit_requests'`).get()?.sql || ''
-  if (sql.includes("'in_progress'")) return
-  db.exec('PRAGMA foreign_keys = OFF')
-  db.exec('BEGIN')
-  try {
-    db.exec(`
-      CREATE TABLE audit_requests_new (
-        id TEXT PRIMARY KEY,
-        website_id TEXT NOT NULL REFERENCES websites(id) ON DELETE CASCADE,
-        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        customer_id TEXT,
-        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','in_progress','completed','failed','cancelled')),
-        audit_scope TEXT NOT NULL DEFAULT 'full_site_health',
-        priority TEXT NOT NULL DEFAULT 'normal',
-        strategy TEXT NOT NULL DEFAULT 'both',
-        customer_note TEXT, customer_notes TEXT, internal_admin_notes TEXT, assigned_admin_id TEXT,
-        error TEXT, requested_at TEXT, started_at TEXT, completed_at TEXT, updated_at TEXT
-      )`)
-    const target = columnsOf('audit_requests_new')
-    const source = columnsOf('audit_requests')
-    const shared = [...target].filter((c) => source.has(c))
-    db.exec(`INSERT INTO audit_requests_new (${shared.join(',')}) SELECT ${shared.join(',')} FROM audit_requests`)
-    db.exec(`UPDATE audit_requests_new SET status = 'in_progress' WHERE status = 'running'`)
-    db.exec(`UPDATE audit_requests_new SET customer_id = user_id WHERE customer_id IS NULL`)
-    db.exec(`UPDATE audit_requests_new SET customer_notes = customer_note WHERE customer_notes IS NULL`)
-    db.exec('DROP TABLE audit_requests')
-    db.exec('ALTER TABLE audit_requests_new RENAME TO audit_requests')
-    db.exec(`CREATE INDEX IF NOT EXISTS idx_audit_requests_status ON audit_requests(status, requested_at);
-             CREATE INDEX IF NOT EXISTS idx_audit_requests_user ON audit_requests(user_id);
-             CREATE INDEX IF NOT EXISTS idx_audit_requests_customer ON audit_requests(customer_id);
-             CREATE INDEX IF NOT EXISTS idx_audit_requests_website ON audit_requests(website_id);`)
-    db.exec('COMMIT')
-  } catch (err) {
-    db.exec('ROLLBACK')
-    throw err
-  } finally {
-    db.exec('PRAGMA foreign_keys = ON')
+  const columnsOf = (table) => {
+    try { return new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name)) }
+    catch { return new Set() }
   }
-}
-
-function rebuildAuditReports() {
-  const sql = db.prepare(`SELECT sql FROM sqlite_master WHERE type='table' AND name='audit_reports'`).get()?.sql || ''
-  if (sql.includes('mobile_scores')) return
-  db.exec('PRAGMA foreign_keys = OFF')
-  db.exec('BEGIN')
-  try {
-    db.exec(`
-      CREATE TABLE audit_reports_new (
-        id TEXT PRIMARY KEY,
-        audit_request_id TEXT NOT NULL UNIQUE REFERENCES audit_requests(id) ON DELETE CASCADE,
-        website_id TEXT NOT NULL REFERENCES websites(id) ON DELETE CASCADE,
-        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        customer_id TEXT,
-        status TEXT NOT NULL DEFAULT 'completed' CHECK (status IN ('running','completed','failed')),
-        url TEXT NOT NULL,
-        strategy TEXT NOT NULL DEFAULT 'both',
-        mobile_scores TEXT, desktop_scores TEXT, core_metrics TEXT,
-        findings TEXT NOT NULL DEFAULT '[]', recommendations TEXT NOT NULL DEFAULT '[]',
-        executive_summary TEXT, failure_reason TEXT, pdf_file_path TEXT, audited_at TEXT,
-        performance INTEGER, seo INTEGER, accessibility INTEGER, best_practices INTEGER,
-        overall INTEGER, metrics TEXT, lighthouse_version TEXT, fetched_at TEXT
-      )`)
-    const target = columnsOf('audit_reports_new')
-    const source = columnsOf('audit_reports')
-    const shared = [...target].filter((c) => source.has(c))
-    db.exec(`INSERT INTO audit_reports_new (${shared.join(',')}) SELECT ${shared.join(',')} FROM audit_reports`)
-    db.exec(`UPDATE audit_reports_new SET customer_id = user_id WHERE customer_id IS NULL`)
-    db.exec(`UPDATE audit_reports_new SET audited_at = fetched_at WHERE audited_at IS NULL`)
-    db.exec('DROP TABLE audit_reports')
-    db.exec('ALTER TABLE audit_reports_new RENAME TO audit_reports')
-    db.exec(`CREATE INDEX IF NOT EXISTS idx_reports_user ON audit_reports(user_id, fetched_at);
-             CREATE INDEX IF NOT EXISTS idx_reports_website ON audit_reports(website_id);
-             CREATE INDEX IF NOT EXISTS idx_reports_customer ON audit_reports(customer_id);`)
-    db.exec('COMMIT')
-  } catch (err) {
-    db.exec('ROLLBACK')
-    throw err
-  } finally {
-    db.exec('PRAGMA foreign_keys = ON')
+  const addColumn = (table, name, ddl) => {
+    const cols = columnsOf(table)
+    if (cols.size === 0 || cols.has(name)) return false
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${ddl}`)
+    return true
   }
-}
 
-function migrate() {
-  // columns added after the first release
-  addColumn('users', 'company_name', 'TEXT')
-  addColumn('users', 'notification_preferences', `TEXT NOT NULL DEFAULT '{"email_updates":true,"in_app_alerts":true}'`)
-  addColumn('sessions', 'revoked_at', 'TEXT')
-  addColumn('websites', 'customer_id', 'TEXT')
-  addColumn('websites', 'display_name', 'TEXT')
-  addColumn('websites', 'normalized_domain', 'TEXT')
-  addColumn('websites', 'status', `TEXT NOT NULL DEFAULT 'active'`)
+  function rebuildAuditRequests() {
+    const sql = db.prepare(`SELECT sql FROM sqlite_master WHERE type='table' AND name='audit_requests'`).get()?.sql || ''
+    if (sql.includes("'in_progress'")) return
+    db.exec('PRAGMA foreign_keys = OFF')
+    db.exec('BEGIN')
+    try {
+      db.exec(`
+        CREATE TABLE audit_requests_new (
+          id TEXT PRIMARY KEY,
+          website_id TEXT NOT NULL REFERENCES websites(id) ON DELETE CASCADE,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          customer_id TEXT,
+          status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','in_progress','completed','failed','cancelled')),
+          audit_scope TEXT NOT NULL DEFAULT 'full_site_health',
+          priority TEXT NOT NULL DEFAULT 'normal',
+          strategy TEXT NOT NULL DEFAULT 'both',
+          customer_note TEXT,
+          customer_notes TEXT,
+          internal_admin_notes TEXT,
+          assigned_admin_id TEXT,
+          error TEXT,
+          requested_at TEXT NOT NULL DEFAULT (datetime('now')),
+          started_at TEXT,
+          completed_at TEXT,
+          updated_at TEXT
+        );
+        INSERT INTO audit_requests_new (id, website_id, user_id, status, priority, strategy, customer_note, error, requested_at, completed_at)
+        SELECT id, website_id, user_id,
+               CASE status WHEN 'running' THEN 'in_progress' ELSE status END,
+               priority, strategy, customer_note, error, requested_at, completed_at
+          FROM audit_requests;
+        DROP TABLE audit_requests;
+        ALTER TABLE audit_requests_new RENAME TO audit_requests;
+      `)
+      db.exec('COMMIT')
+    } catch (err) {
+      db.exec('ROLLBACK')
+      throw err
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON')
+    }
+  }
+
+  function rebuildAuditReports() {
+    const sql = db.prepare(`SELECT sql FROM sqlite_master WHERE type='table' AND name='audit_reports'`).get()?.sql || ''
+    if (sql.includes("'failed'")) return
+    db.exec('PRAGMA foreign_keys = OFF')
+    db.exec('BEGIN')
+    try {
+      db.exec(`
+        CREATE TABLE audit_reports_new (
+          id TEXT PRIMARY KEY,
+          audit_request_id TEXT NOT NULL UNIQUE REFERENCES audit_requests(id) ON DELETE CASCADE,
+          website_id TEXT NOT NULL REFERENCES websites(id) ON DELETE CASCADE,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          customer_id TEXT,
+          status TEXT NOT NULL DEFAULT 'completed' CHECK (status IN ('running','completed','failed')),
+          url TEXT NOT NULL,
+          strategy TEXT NOT NULL DEFAULT 'both',
+          mobile_scores TEXT,
+          desktop_scores TEXT,
+          core_metrics TEXT,
+          findings TEXT NOT NULL DEFAULT '[]',
+          recommendations TEXT NOT NULL DEFAULT '[]',
+          executive_summary TEXT,
+          failure_reason TEXT,
+          pdf_file_path TEXT,
+          audited_at TEXT,
+          performance INTEGER,
+          seo INTEGER,
+          accessibility INTEGER,
+          best_practices INTEGER,
+          overall INTEGER,
+          metrics TEXT,
+          lighthouse_version TEXT,
+          fetched_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT
+        );
+        INSERT INTO audit_reports_new
+          (id, audit_request_id, website_id, user_id, url, strategy, mobile_scores, desktop_scores,
+           core_metrics, findings, recommendations, executive_summary, performance, seo,
+           accessibility, best_practices, overall, metrics, lighthouse_version, fetched_at)
+        SELECT id, audit_request_id, website_id, user_id, url, strategy, mobile_scores, desktop_scores,
+               core_metrics, findings, recommendations, executive_summary, performance, seo,
+               accessibility, best_practices, overall, metrics, lighthouse_version, fetched_at
+          FROM audit_reports;
+        DROP TABLE audit_reports;
+        ALTER TABLE audit_reports_new RENAME TO audit_reports;
+      `)
+      db.exec('COMMIT')
+    } catch (err) {
+      db.exec('ROLLBACK')
+      throw err
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON')
+    }
+  }
 
   rebuildAuditRequests()
   rebuildAuditReports()
 
-  // Tables created before the upgrade never had these; the API writes them.
-  addColumn('audit_requests', 'updated_at', 'TEXT')
+  addColumn('users', 'company_name', 'TEXT')
+  addColumn('users', 'notification_preferences', 'TEXT')
+  addColumn('sessions', 'revoked_at', 'TEXT')
+  addColumn('websites', 'customer_id', 'TEXT')
+  addColumn('websites', 'display_name', 'TEXT')
+  addColumn('websites', 'normalized_domain', 'TEXT')
+  addColumn('websites', 'status', 'TEXT')
+  addColumn('audit_requests', 'customer_id', 'TEXT')
+  addColumn('audit_requests', 'audit_scope', `TEXT NOT NULL DEFAULT 'full_site_health'`)
   addColumn('audit_requests', 'enquiry_status', `TEXT NOT NULL DEFAULT 'new' CHECK (enquiry_status IN ('new','contacted','qualified','quoted','closed','spam'))`)
+  addColumn('audit_requests', 'customer_notes', 'TEXT')
+  addColumn('audit_requests', 'internal_admin_notes', 'TEXT')
+  addColumn('audit_requests', 'assigned_admin_id', 'TEXT')
+  addColumn('audit_requests', 'started_at', 'TEXT')
+  addColumn('audit_requests', 'updated_at', 'TEXT')
+  addColumn('audit_reports', 'customer_id', 'TEXT')
+  addColumn('audit_reports', 'status', `TEXT NOT NULL DEFAULT 'completed'`)
+  addColumn('audit_reports', 'failure_reason', 'TEXT')
+  addColumn('audit_reports', 'pdf_file_path', 'TEXT')
+  addColumn('audit_reports', 'audited_at', 'TEXT')
   addColumn('audit_reports', 'updated_at', 'TEXT')
   db.exec(`UPDATE audit_requests SET updated_at = COALESCE(completed_at, started_at, requested_at, datetime('now')) WHERE updated_at IS NULL`)
   db.exec(`UPDATE audit_reports SET updated_at = COALESCE(fetched_at, datetime('now')) WHERE updated_at IS NULL`)
-
+  addColumn('report_history', 'customer_id', 'TEXT')
   addColumn('activity_logs', 'actor_user_id', 'TEXT')
   addColumn('activity_logs', 'actor_role', 'TEXT')
   addColumn('activity_logs', 'entity_type', 'TEXT')
@@ -355,7 +477,6 @@ function migrate() {
   addColumn('notifications', 'action_url', 'TEXT')
   addColumn('notifications', 'is_read', 'INTEGER NOT NULL DEFAULT 0')
 
-  // backfill the spec-shaped columns from their legacy equivalents
   db.exec(`UPDATE users SET company_name = company WHERE company_name IS NULL AND company IS NOT NULL`)
   db.exec(`UPDATE users SET notification_preferences = CASE
              WHEN notification_prefs LIKE '%"email_reports":false%' OR notification_prefs LIKE '%"email_audits":false%'
@@ -379,11 +500,8 @@ function migrate() {
   db.exec(`UPDATE activity_logs SET actor_user_id = actor_id WHERE actor_user_id IS NULL`)
   db.exec(`UPDATE activity_logs SET entity_type = entity WHERE entity_type IS NULL`)
   db.exec(`UPDATE activity_logs SET metadata = meta WHERE metadata = '{}' AND meta != '{}'`)
-}
-migrate()
 
-/* Indexes are created after migration so they can reference new columns. */
-db.exec(`
+  db.exec(`
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id);
@@ -406,70 +524,178 @@ CREATE INDEX IF NOT EXISTS idx_email_logs_created ON email_logs(created_at);
 CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_logs(created_at);
 `)
 
-/* legacy one-time tokens are superseded by auth_tokens; carry over unexpired ones */
-try {
-  const pending = db.prepare(`SELECT * FROM email_tokens WHERE used_at IS NULL AND expires_at > datetime('now')`).all()
-  for (const t of pending) {
-    const exists = db.prepare('SELECT 1 FROM auth_tokens WHERE token_hash = ?').get(t.token_hash)
-    if (exists) continue
-    db.prepare(`INSERT INTO auth_tokens (id, user_id, token_hash, type, expires_at, used_at, created_at)
-                VALUES (?,?,?,?,?,?,?)`).run(
-      t.id, t.user_id, t.token_hash,
-      t.kind === 'verify' ? 'email_verification' : 'password_reset',
-      t.expires_at, t.used_at, t.created_at,
-    )
+  try {
+    const pending = db.prepare(`SELECT * FROM email_tokens WHERE used_at IS NULL AND expires_at > datetime('now')`).all()
+    for (const t of pending) {
+      const exists = db.prepare('SELECT 1 FROM auth_tokens WHERE token_hash = ?').get(t.token_hash)
+      if (exists) continue
+      db.prepare(`INSERT INTO auth_tokens (id, user_id, token_hash, type, expires_at, used_at, created_at)
+                  VALUES (?,?,?,?,?,?,?)`).run(
+        t.id, t.user_id, t.token_hash,
+        t.kind === 'verify' ? 'email_verification' : 'password_reset',
+        t.expires_at, t.used_at, t.created_at,
+      )
+    }
+  } catch (err) {
+    console.warn('[db] token carry-over skipped:', err.message)
   }
-} catch (err) {
-  console.warn('[db] token carry-over skipped:', err.message)
+
+  try {
+    const legacy = db.prepare('SELECT * FROM email_logs').all()
+    for (const e of legacy) {
+      const exists = db.prepare('SELECT 1 FROM email_delivery_logs WHERE id = ?').get(e.id)
+      if (exists) continue
+      db.prepare(`INSERT INTO email_delivery_logs
+        (id, report_id, customer_id, recipient_email, sender_email, subject, kind, status,
+         provider_message_id, error_message, retry_count, triggered_by_admin_id, created_at, updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+        e.id, e.report_id, e.user_id, e.to_email,
+        process.env.MAIL_FROM || 'Inspectra Technologies <onboarding@resend.dev>', e.subject, e.kind,
+        e.status === 'sent' ? 'sent' : 'failed',
+        e.provider_id, e.error, 0, e.sent_by, e.created_at, e.created_at,
+      )
+    }
+  } catch (err) {
+    console.warn('[db] delivery log copy skipped:', err.message)
+  }
+
+  sqliteDb = db
+  return sqliteDb
 }
 
-/* existing delivery logs become rows in the new delivery table */
-try {
-  const legacy = db.prepare('SELECT * FROM email_logs').all()
-  for (const e of legacy) {
-    const exists = db.prepare('SELECT 1 FROM email_delivery_logs WHERE id = ?').get(e.id)
-    if (exists) continue
-    db.prepare(`INSERT INTO email_delivery_logs
-      (id, report_id, customer_id, recipient_email, sender_email, subject, kind, status,
-       provider_message_id, error_message, retry_count, triggered_by_admin_id, created_at, updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
-      e.id, e.report_id, e.user_id, e.to_email,
-      process.env.MAIL_FROM || 'Inspectra Technologies <onboarding@resend.dev>', e.subject, e.kind,
-      e.status === 'sent' ? 'sent' : 'failed',
-      e.provider_id, e.error, 0, e.sent_by, e.created_at, e.created_at,
-    )
+function setupPostgres() {
+  if (pgPool) return pgPool
+  const connectionString = process.env.DATABASE_URL
+  if (!connectionString) {
+    throw new Error('DB_DRIVER=postgres requires DATABASE_URL to be set.')
   }
-} catch (err) {
-  console.warn('[db] delivery log copy skipped:', err.message)
+  // Parse PostgreSQL int8 (OID 20, used by COUNT(*)) as JS numbers instead of strings.
+  pg.types.setTypeParser(20, (val) => parseInt(val, 10))
+
+  const isLocalPg = /@(localhost|127\.0\.0\.1)(:|\/)/i.test(connectionString)
+  const ssl = process.env.PGSSLMODE === 'disable'
+    ? false
+    : isLocalPg ? false : { rejectUnauthorized: false }
+
+  const connectionTimeoutMillis = Number(process.env.PG_CONNECT_TIMEOUT_MS || 30000)
+  if (!Number.isInteger(connectionTimeoutMillis) || connectionTimeoutMillis <= 0) {
+    throw new Error('PG_CONNECT_TIMEOUT_MS must be a positive integer.')
+  }
+
+  pgPool = new pg.Pool({
+    connectionString,
+    ssl,
+    max: Number(process.env.PG_POOL_MAX || 10),
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis,
+  })
+  pgPool.on('error', (err) => {
+    console.error('[db] unexpected idle PostgreSQL pool error:', err.message)
+  })
+  return pgPool
+}
+
+export async function initDb() {
+  if (isPostgres) {
+    const pool = setupPostgres()
+    await pool.query('SELECT 1')
+    return pool
+  }
+  return setupSqlite()
+}
+
+export async function healthCheckDb() {
+  try {
+    if (isPostgres) {
+      const pool = setupPostgres()
+      await pool.query('SELECT 1')
+    } else {
+      const db = sqliteDb || await setupSqlite()
+      db.prepare('SELECT 1').get()
+    }
+    return { ok: true, driver: dbDriver }
+  } catch (err) {
+    return { ok: false, driver: dbDriver, error: err.message }
+  }
+}
+
+export async function closeDb() {
+  if (pgPool) {
+    await pgPool.end()
+    pgPool = null
+  }
+  if (sqliteDb) {
+    sqliteDb.close()
+    sqliteDb = null
+  }
 }
 
 export const id = () => crypto.randomUUID()
 export const now = () => new Date().toISOString().replace('T', ' ').slice(0, 19)
 
-export function one(sql, ...params) {
+export async function one(sql, ...params) {
+  if (isPostgres) {
+    const executor = txStorage.getStore() || setupPostgres()
+    const res = await executor.query(toPgSql(sql), params)
+    return res.rows[0]
+  }
+  const db = sqliteDb || initSqlite()
   return db.prepare(sql).get(...params)
 }
-export function all(sql, ...params) {
+
+export async function all(sql, ...params) {
+  if (isPostgres) {
+    const executor = txStorage.getStore() || setupPostgres()
+    const res = await executor.query(toPgSql(sql), params)
+    return res.rows
+  }
+  const db = sqliteDb || initSqlite()
   return db.prepare(sql).all(...params)
 }
-export function run(sql, ...params) {
+
+export async function run(sql, ...params) {
+  if (isPostgres) {
+    const executor = txStorage.getStore() || setupPostgres()
+    const res = await executor.query(toPgSql(sql), params)
+    return { changes: res.rowCount ?? 0 }
+  }
+  const db = sqliteDb || initSqlite()
   return db.prepare(sql).run(...params)
 }
-export function tx(fn) {
+
+export async function tx(fn) {
+  if (isPostgres) {
+    const existingClient = txStorage.getStore()
+    if (existingClient) return fn(existingClient)
+    const client = await setupPostgres().connect()
+    try {
+      await client.query('BEGIN')
+      const out = await txStorage.run(client, () => fn(client))
+      await client.query('COMMIT')
+      return out
+    } catch (err) {
+      try { await client.query('ROLLBACK') } catch { /* ignore rollback error */ }
+      throw err
+    } finally {
+      client.release()
+    }
+  }
+  const db = sqliteDb || initSqlite()
   db.exec('BEGIN')
   try {
-    const out = fn()
+    const out = await fn()
     db.exec('COMMIT')
     return out
-  } catch (e) {
-    db.exec('ROLLBACK')
-    throw e
+  } catch (err) {
+    try { db.exec('ROLLBACK') } catch { /* ignore rollback error */ }
+    throw err
   }
 }
+
 /** Record an administrative/system action. Writes both the legacy and the
  *  spec-shaped columns so either query shape works. */
-export function audit(actor, action, entity, entityId, meta = {}, ipAddress = null) {
-  run(
+export async function audit(actor, action, entity, entityId, meta = {}, ipAddress = null) {
+  return run(
     `INSERT INTO activity_logs
        (id, actor_id, actor_email, actor_user_id, actor_role, action, entity, entity_id,
         entity_type, meta, metadata, ip_address)
@@ -489,11 +715,16 @@ export function audit(actor, action, entity, entityId, meta = {}, ipAddress = nu
   )
 }
 
-export function getSettings() {
-  const rows = all('SELECT key, value FROM settings')
+export async function getSettings() {
+  const rows = await all('SELECT key, value FROM settings')
   return Object.fromEntries(rows.map((r) => [r.key, r.value]))
 }
-db.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+
+export function tableExists(name) {
+  if (isPostgres) return false
+  const db = sqliteDb || initSqlite()
+  return !!db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(name)
+}
 
 const KEY_STORE = path.join(DATA_DIR, 'keys.json')
 function loadKey() {
@@ -501,10 +732,23 @@ function loadKey() {
   try {
     return JSON.parse(fs.readFileSync(KEY_STORE, 'utf8')).sessionSecret
   } catch {
+    fs.mkdirSync(DATA_DIR, { recursive: true })
     const secret = crypto.randomBytes(32).toString('hex')
     fs.writeFileSync(KEY_STORE, JSON.stringify({ sessionSecret: secret }), { mode: 0o600 })
     return secret
   }
 }
 export const sessionSecret = loadKey()
-export { DB_PATH, tableExists }
+export { DB_PATH }
+
+if (process.argv.includes('--reset')) {
+  if (isPostgres) {
+    console.error('[db] --reset is only supported for local SQLite development.')
+    process.exit(1)
+  }
+  for (const suffix of ['', '-wal', '-shm']) {
+    try { fs.unlinkSync(DB_PATH + suffix) } catch { /* ignore */ }
+  }
+  await initDb()
+  console.log('[db] local SQLite database reset:', DB_PATH)
+}

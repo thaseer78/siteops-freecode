@@ -23,24 +23,25 @@ export const sandboxNotice = () =>
       }
     : { sandbox: false, sender: senderEmail(), message: null }
 
-function claimReportSend(reportId, kind, recipientEmail, sentBy) {
+async function claimReportSend(reportId, kind, recipientEmail, sentBy) {
   const claimId = id()
-  const inserted = run(
-    `INSERT OR IGNORE INTO email_send_claims
+  const inserted = await run(
+    `INSERT INTO email_send_claims
       (id, report_id, kind, recipient_email, claimed_by, status)
-     VALUES (?,?,?,?,?,'claimed')`,
+     VALUES (?,?,?,?,?,'claimed')
+     ON CONFLICT (report_id, kind) DO NOTHING`,
     claimId, reportId, kind, recipientEmail, sentBy,
   )
   if (inserted.changes) return claimId
 
-  const existing = one(
+  const existing = await one(
     'SELECT id, status FROM email_send_claims WHERE report_id = ? AND kind = ?',
     reportId, kind,
   )
   if (existing?.status !== 'failed') return null
-  const reclaimed = run(
+  const reclaimed = await run(
     `UPDATE email_send_claims
-        SET status = 'claimed', recipient_email = ?, claimed_by = ?, claimed_at = datetime('now')
+        SET status = 'claimed', recipient_email = ?, claimed_by = ?, claimed_at = CURRENT_TIMESTAMP
       WHERE id = ? AND status = 'failed'`,
     recipientEmail, sentBy, existing.id,
   )
@@ -55,12 +56,16 @@ function claimReportSend(reportId, kind, recipientEmail, sentBy) {
 export async function sendMail({
   to, subject, html, text, attachments = [], kind, userId = null, reportId = null, sentBy = null,
 }) {
-  const startedAt = new Date().toISOString().replace('T', ' ').slice(0, 19)
-  const legacyBase = { user_id: userId, report_id: reportId, to_email: to, kind, subject, sent_by: sentBy }
+  const startedAt = new Date().toISOString()
   const from = senderEmail()
-  const claimId = reportId && kind === 'report'
-    ? claimReportSend(reportId, kind, to, sentBy)
-    : null
+  let claimId = null
+  try {
+    claimId = reportId && kind === 'report'
+      ? await claimReportSend(reportId, kind, to, sentBy)
+      : null
+  } catch (err) {
+    return { ok: false, status: 'failed', error: String(err.message).slice(0, 400) }
+  }
   if (reportId && kind === 'report' && !claimId) {
     return {
       ok: false,
@@ -68,35 +73,42 @@ export async function sendMail({
       error: 'A report email is already being sent or has already been delivered.',
     }
   }
-  const finishClaim = (status) => {
-    if (claimId) run(`UPDATE email_send_claims SET status = ? WHERE id = ? AND status = 'claimed'`, status, claimId)
+  const finishClaim = async (status) => {
+    if (!claimId) return
+    try {
+      await run(`UPDATE email_send_claims SET status = ? WHERE id = ? AND status = 'claimed'`, status, claimId)
+    } catch { /* avoid unhandled rejection on claim cleanup */ }
   }
 
-  const logDelivery = (status, extra = {}) => {
+  const logDelivery = async (status, extra = {}) => {
     const logId = extra.id || id()
-    run(
-      `INSERT INTO email_delivery_logs
-        (id, report_id, customer_id, recipient_email, sender_email, subject, kind, status,
-         provider_message_id, error_message, retry_count, triggered_by_admin_id, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      logId, reportId, userId, to, from, subject, kind || 'transactional', status,
-      extra.providerId || null, extra.error || null, extra.retryCount || 0, sentBy, startedAt, startedAt,
-    )
+    try {
+      await run(
+        `INSERT INTO email_delivery_logs
+          (id, report_id, customer_id, recipient_email, sender_email, subject, kind, status,
+           provider_message_id, error_message, retry_count, triggered_by_admin_id, created_at, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        logId, reportId, userId, to, from, subject, kind || 'transactional', status,
+        extra.providerId || null, extra.error || null, extra.retryCount || 0, sentBy, startedAt, startedAt,
+      )
+    } catch { /* avoid unhandled rejection if delivery logging fails */ }
     return logId
   }
-  const logLegacy = (status, extra = {}) => {
-    run(
-      `INSERT INTO email_logs (id, user_id, report_id, to_email, kind, subject, status, provider_id, error, sent_by)
-       VALUES (?,?,?,?,?,?,?,?,?,?)`,
-      extra.id, userId, reportId, to, kind, subject, status, extra.providerId || null, extra.error || null, sentBy,
-    )
+  const logLegacy = async (status, extra = {}) => {
+    try {
+      await run(
+        `INSERT INTO email_logs (id, user_id, report_id, to_email, kind, subject, status, provider_id, error, sent_by)
+         VALUES (?,?,?,?,?,?,?,?,?,?)`,
+        extra.id, userId, reportId, to, kind, subject, status, extra.providerId || null, extra.error || null, sentBy,
+      )
+    } catch { /* avoid unhandled rejection if legacy logging fails */ }
   }
 
   if (!mailConfigured()) {
     const logId = id()
-    finishClaim('failed')
-    logDelivery('failed', { id: logId, error: 'RESEND_API_KEY is not set' })
-    logLegacy('not_configured', { id: logId, error: 'RESEND_API_KEY is not set' })
+    await finishClaim('failed')
+    await logDelivery('failed', { id: logId, error: 'RESEND_API_KEY is not set' })
+    await logLegacy('not_configured', { id: logId, error: 'RESEND_API_KEY is not set' })
     return { ok: false, status: 'failed', error: 'Email delivery is not configured on this deployment.', logId }
   }
 
@@ -114,31 +126,31 @@ export async function sendMail({
     const json = await res.json().catch(() => ({}))
     if (!res.ok) {
       const err = json?.message || json?.error?.message || `Resend returned HTTP ${res.status}`
-      finishClaim('failed')
+      await finishClaim('failed')
       const logId = id()
-      logDelivery('failed', { id: logId, error: err })
-      logLegacy('failed', { id: logId, error: err })
+      await logDelivery('failed', { id: logId, error: err })
+      await logLegacy('failed', { id: logId, error: err })
       return { ok: false, status: 'failed', error: err, logId, sandbox: isSandbox() }
     }
-    finishClaim('completed')
+    await finishClaim('completed')
     const logId = id()
-    logDelivery('sent', { id: logId, providerId: json?.id })
-    logLegacy('sent', { id: logId, providerId: json?.id })
+    await logDelivery('sent', { id: logId, providerId: json?.id })
+    await logLegacy('sent', { id: logId, providerId: json?.id })
     return { ok: true, status: 'sent', logId, providerId: json?.id }
   } catch (err) {
     const logId = id()
     const message = String(err.message).slice(0, 400)
-    finishClaim('failed')
-    logDelivery('failed', { id: logId, error: message })
-    logLegacy('failed', { id: logId, error: message })
+    await finishClaim('failed')
+    await logDelivery('failed', { id: logId, error: message })
+    await logLegacy('failed', { id: logId, error: message })
     return { ok: false, status: 'failed', error: message, logId }
   }
 }
 
 /** Bump the retry counter of an existing delivery attempt and re-send. */
 export async function retryDelivery(log, payload) {
-  run(
-    `UPDATE email_delivery_logs SET retry_count = retry_count + 1, updated_at = datetime('now') WHERE id = ?`,
+  await run(
+    `UPDATE email_delivery_logs SET retry_count = retry_count + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
     log.id,
   )
   return sendMail({ ...payload, retryCount: (log.retry_count || 0) + 1 })

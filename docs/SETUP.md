@@ -65,3 +65,20 @@ docs/            setup, security, deployment, testing
 Register normally to get a `customer`. Roles live in the database and are re-read on every
 request: `customer` → `support` → `admin` → `super_admin`. Only a `super_admin` can change
 another user's role, and nobody can change their own. Customers can never self-promote.
+
+## 6. Database Modes (SQLite Local vs Supabase PostgreSQL Production)
+
+### Local development (SQLite)
+By default (`DB_DRIVER=sqlite` or when `DATABASE_URL` is unset), the backend uses `node:sqlite` (`data/siteops.db`) with zero external setup.
+
+### Production (Supabase PostgreSQL + Render)
+1. Review and apply the SQL migrations in `supabase/migrations/` in order:
+   - `20261122000001_initial_schema.sql`
+   - `20261122000002_roles_and_auth_triggers.sql`
+   - `20261122000003_row_level_security.sql`
+   - `20261122000004_rate_limiting.sql`
+   - `20261204000001_rls_security_and_indexes.sql`
+2. Set `DB_DRIVER=postgres` and `DATABASE_URL` (use the Supabase **Pooler** URI with `?sslmode=require` on Render for IPv4 compatibility).
+3. Always set `SESSION_SECRET`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` in Render environment variables so sessions and admin credentials do not depend on Render's ephemeral disk.
+4. **PDF Reports on Render:** PDF files are generated on demand from PostgreSQL report data and streamed directly to the client/email attachment, so report downloads continue working even if Render restarts the container.
+5. **Backups:** Use Supabase's scheduled backups or `pg_dump "$DATABASE_URL" --format=custom --file=inspectra-backup.dump` before schema changes.

@@ -77,8 +77,16 @@ export function buildReportPdf(report, req, website, user) {
   })
   doc.y = top + 126
 
+  const rawDate = report.audited_at || report.fetched_at
+  const measuredAt = rawDate instanceof Date
+    ? rawDate
+    : new Date(String(rawDate || '').includes('T') ? rawDate : `${String(rawDate || '').replace(' ', 'T')}Z`)
+  const measuredLabel = Number.isNaN(measuredAt.getTime())
+    ? 'n/a'
+    : `${measuredAt.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST`
+
   doc.fillColor(MUTED).fontSize(8).font('Helvetica')
-    .text(`Measured ${new Date((report.audited_at || report.fetched_at || '').replace(' ', 'T') + 'Z').toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST  ·  Lighthouse ${report.lighthouse_version || 'n/a'}  ·  Request ${req?.id?.slice(0, 8) || '—'}`,
+    .text(`Measured ${measuredLabel}  ·  Lighthouse ${report.lighthouse_version || 'n/a'}  ·  Request ${req?.id?.slice(0, 8) || '—'}`,
       54, doc.y, { width: W })
 
   if (report.executive_summary) {
@@ -199,17 +207,22 @@ function ensureSpace(doc, needed) {
 
 const REPORT_DIR = path.resolve(process.env.DATA_DIR || 'data', 'reports')
 
-/** Generate a PDF and keep a copy outside the public web root. */
+/** Generate a PDF and keep a copy outside the public web root when local storage is writable. */
 export async function generatePdfFile(reportId) {
-  const bundle = reportBundle(reportId)
+  const bundle = await reportBundle(reportId)
   if (!bundle) return null
-  const req = one('SELECT * FROM audit_requests WHERE id = ?', bundle.audit_request_id)
-  const website = one('SELECT * FROM websites WHERE id = ?', bundle.website_id)
-  const user = one('SELECT id, email, full_name FROM users WHERE id = ?', bundle.user_id)
+  const req = await one('SELECT * FROM audit_requests WHERE id = ?', bundle.audit_request_id)
+  const website = await one('SELECT * FROM websites WHERE id = ?', bundle.website_id)
+  const user = await one('SELECT id, email, full_name FROM users WHERE id = ?', bundle.user_id)
   const buf = await buildReportPdf(bundle, req, website, user)
-  fs.mkdirSync(REPORT_DIR, { recursive: true })
-  const file = path.join(REPORT_DIR, `${bundle.id}.pdf`)
-  fs.writeFileSync(file, buf, { mode: 0o600 })
+  let file = null
+  try {
+    fs.mkdirSync(REPORT_DIR, { recursive: true })
+    file = path.join(REPORT_DIR, `${bundle.id}.pdf`)
+    fs.writeFileSync(file, buf, { mode: 0o600 })
+  } catch {
+    file = null
+  }
   return { buf, file, report: bundle, website, user, request: req }
 }
 
@@ -221,7 +234,7 @@ export async function reportFile(reportId) {
 }
 
 /** Report row joined with the website and customer, never with admin notes. */
-export function reportBundle(reportId) {
+export async function reportBundle(reportId) {
   return one(
     `SELECT r.*, w.name AS website_name, w.display_name AS website_display_name, w.url AS website_url,
             u.email AS user_email, u.full_name AS user_name, u.company AS company_name
