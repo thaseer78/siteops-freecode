@@ -1,6 +1,6 @@
 import dns from 'node:dns/promises'
 import net from 'node:net'
-import { all, one, run, id, now } from './db.mjs'
+import { all, one, run, tx, id, now } from './db.mjs'
 
 /* ── Google PageSpeed Insights ──────────────────────────────────────────────
    Real measurements only. Every score comes from the API response; nothing is
@@ -372,45 +372,47 @@ export async function runDualAudit(url) {
   }
 }
 
-export function persistReport(request, actor, dual) {
+export async function persistReport(request, actor, dual) {
   const { mobile, desktop } = dual
   const reportId = id()
   const legacyScores = mobile?.scores || desktop?.scores || {}
   const legacyOverall = mobile?.overall != null && desktop?.overall != null
     ? Math.round((mobile.overall + desktop.overall) / 2)
     : mobile?.overall ?? desktop?.overall ?? null
-  const website = one('SELECT * FROM websites WHERE id = ?', request.website_id)
+  const website = await one('SELECT * FROM websites WHERE id = ?', request.website_id)
   const summary = executiveSummary(website?.display_name || website?.name || request.url, mobile, desktop)
-  run(
-    `INSERT INTO audit_reports (id, audit_request_id, website_id, user_id, customer_id, status, url, strategy,
-      mobile_scores, desktop_scores, core_metrics, findings, recommendations, executive_summary,
-      performance, seo, accessibility, best_practices, overall, metrics, lighthouse_version,
-      audited_at, fetched_at)
-     VALUES (?,?,?,?,?,'completed',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'),datetime('now'))`,
-    reportId, request.id, request.website_id, request.user_id, request.customer_id || request.user_id,
-    dual.finalUrl || request.url, 'both',
-    JSON.stringify(mobile?.scores || null), JSON.stringify(desktop?.scores || null),
-    JSON.stringify(dual.core_metrics), JSON.stringify(dual.findings), JSON.stringify(dual.recommendations),
-    dual.partial_error ? `${summary} Note: ${dual.partial_error}` : summary,
-    legacyScores.performance ?? null, legacyScores.seo ?? null,
-    legacyScores.accessibility ?? null, legacyScores.best_practices ?? null, legacyOverall,
-    JSON.stringify(mobile?.metrics || {}), mobile?.lighthouseVersion || desktop?.lighthouseVersion || null,
-  )
-  run(
-    `UPDATE audit_requests SET status = 'completed', completed_at = datetime('now'), error = NULL,
-       started_at = COALESCE(started_at, datetime('now')) WHERE id = ?`,
-    request.id,
-  )
-  run(
-    `INSERT INTO report_history (id, website_id, report_id, customer_id, mobile_overall_avg, desktop_overall_avg)
-     VALUES (?,?,?,?,?,?)`,
-    id(), request.website_id, reportId, request.customer_id || request.user_id,
-    mobile?.overall ?? null, desktop?.overall ?? null,
-  )
+  await tx(async () => {
+    await run(
+      `INSERT INTO audit_reports (id, audit_request_id, website_id, user_id, customer_id, status, url, strategy,
+        mobile_scores, desktop_scores, core_metrics, findings, recommendations, executive_summary,
+        performance, seo, accessibility, best_practices, overall, metrics, lighthouse_version,
+        audited_at, fetched_at)
+       VALUES (?,?,?,?,?,'completed',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,
+      reportId, request.id, request.website_id, request.user_id, request.customer_id || request.user_id,
+      dual.finalUrl || request.url, 'both',
+      JSON.stringify(mobile?.scores || null), JSON.stringify(desktop?.scores || null),
+      JSON.stringify(dual.core_metrics), JSON.stringify(dual.findings), JSON.stringify(dual.recommendations),
+      dual.partial_error ? `${summary} Note: ${dual.partial_error}` : summary,
+      legacyScores.performance ?? null, legacyScores.seo ?? null,
+      legacyScores.accessibility ?? null, legacyScores.best_practices ?? null, legacyOverall,
+      JSON.stringify(mobile?.metrics || {}), mobile?.lighthouseVersion || desktop?.lighthouseVersion || null,
+    )
+    await run(
+      `UPDATE audit_requests SET status = 'completed', completed_at = CURRENT_TIMESTAMP, error = NULL,
+         started_at = COALESCE(started_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+      request.id,
+    )
+    await run(
+      `INSERT INTO report_history (id, website_id, report_id, customer_id, mobile_overall_avg, desktop_overall_avg)
+       VALUES (?,?,?,?,?,?)`,
+      id(), request.website_id, reportId, request.customer_id || request.user_id,
+      mobile?.overall ?? null, desktop?.overall ?? null,
+    )
+  })
   return one('SELECT * FROM audit_reports WHERE id = ?', reportId)
 }
 
-export function pendingAudits(userId) {
+export async function pendingAudits(userId) {
   return all(
     `SELECT a.*, w.name AS website_name, w.url FROM audit_requests a
        JOIN websites w ON w.id = a.website_id
@@ -421,10 +423,10 @@ export function pendingAudits(userId) {
 
 export async function sendPush(userId, title, body) {
   const token = process.env.EXPO_ACCESS_TOKEN
-  const rows = all('SELECT token FROM push_tokens WHERE user_id = ?', userId)
-  if (!token || rows.length === 0) return { skipped: true, reason: token ? 'no_devices' : 'not_configured' }
-  const messages = rows.map((r) => ({ to: r.token, title, body, sound: 'default' }))
   try {
+    const rows = await all('SELECT token FROM push_tokens WHERE user_id = ?', userId)
+    if (!token || rows.length === 0) return { skipped: true, reason: token ? 'no_devices' : 'not_configured' }
+    const messages = rows.map((r) => ({ to: r.token, title, body, sound: 'default' }))
     const res = await fetch('https://exp.host/--/api/v2/push/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },

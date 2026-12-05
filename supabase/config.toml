@@ -1,5 +1,5 @@
-# SiteOps — Supabase Local and Production Configuration
-project_id = "siteops"
+# Inspectra Technologies — Supabase Local and Production Configuration
+project_id = "inspectra-technologies"
 
 [api]
 enabled = true
@@ -20,7 +20,7 @@ schema_paths = ["./migrations/*.sql"]
 [auth]
 enabled = true
 site_url = "http://localhost:3000"
-additional_redirect_urls = ["https://siteops.in"]
+additional_redirect_urls = ["https://inspectratechnologies.onrender.com"]
 jwt_expiry = 604800 # 7 days
 enable_signup = true
 

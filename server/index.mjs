@@ -4,6 +4,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { bootstrapAdmin, userFromRequest } from './auth.mjs'
+import { initDb, healthCheckDb, closeDb, dbDriver } from './db.mjs'
 import { router as authRouter } from './routes/auth.mjs'
 import { router as customerRouter } from './routes/customer.mjs'
 import { router as adminRouter } from './routes/admin.mjs'
@@ -15,7 +16,8 @@ const API_PORT = Number(process.env.API_PORT || 8787)
 const WEB_PORT = Number(process.env.PORT || 3000)
 const DIST = path.join(ROOT, 'dist')
 
-bootstrapAdmin()
+await initDb()
+await bootstrapAdmin()
 
 export const app = express()
 app.disable('x-powered-by')
@@ -70,22 +72,35 @@ app.use(['/api', '/api/v1'], (req, res, next) => {
   next()
 })
 
-app.use((req, _res, next) => {
-  req.user = userFromRequest(req)
-  next()
+app.use(async (req, _res, next) => {
+  try {
+    req.user = await userFromRequest(req)
+    next()
+  } catch (err) {
+    next(err)
+  }
 })
 
 const buildInfo = {
   ok: true,
-  service: 'siteops-api',
+  service: 'inspectra-api',
   version: '2.0.0',
+  db_driver: dbDriver,
   pagespeed_key: !!(process.env.GOOGLE_PAGESPEED_API_KEY || process.env.PAGESPEED_API_KEY),
   email: mailConfigured(),
   email_sender: senderEmail(),
   sandbox_email: sandboxNotice().sandbox,
   push: !!process.env.EXPO_ACCESS_TOKEN,
 }
-const health = (_req, res) => res.json({ ...buildInfo, time: new Date().toISOString() })
+const health = async (_req, res) => {
+  const db = await healthCheckDb()
+  res.status(db.ok ? 200 : 503).json({
+    ...buildInfo,
+    ok: db.ok,
+    db: db.driver,
+    time: new Date().toISOString(),
+  })
+}
 app.get('/api/health', health)
 app.get('/api/v1/health', health)
 
@@ -149,4 +164,9 @@ if (serveWeb) {
   })
 }
 
-process.on('SIGTERM', () => process.exit(0))
+const shutdown = async () => {
+  await closeDb()
+  process.exit(0)
+}
+process.on('SIGTERM', shutdown)
+process.on('SIGINT', shutdown)
