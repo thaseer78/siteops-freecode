@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import bcrypt from 'bcryptjs'
-import { one, run, id, audit, isPostgres } from './db.mjs'
+import { one, run, tx, id, audit, isPostgres } from './db.mjs'
 
 const SESSION_DAYS = 7
 const BCRYPT_ROUNDS = 12 // spec: cost >= 12
@@ -73,9 +73,8 @@ export async function createSession(res, user, req) {
   return token
 }
 export async function destroySession(req, res) {
-  const token = req.cookies?.[COOKIE]
-  if (token) {
-    await run(`UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP WHERE token_hash = ? AND revoked_at IS NULL`, sha(token))
+  const tokens = [...new Set([req.cookies?.[COOKIE], bearerToken(req)].filter(Boolean))]
+  for (const token of tokens) {
     await run('DELETE FROM sessions WHERE token_hash = ?', sha(token))
   }
   res.clearCookie(COOKIE, { path: '/' })
@@ -108,25 +107,31 @@ export async function issueToken(userId, kind, hours) {
   const type = TOKEN_TYPE[kind]
   if (!type) throw new Error(`Unknown token kind: ${kind}`)
   const token = crypto.randomBytes(32).toString('base64url')
-  await run(`DELETE FROM auth_tokens WHERE user_id = ? AND type = ? AND used_at IS NULL`, userId, type)
-  await run(
-    'INSERT INTO auth_tokens (id, user_id, token_hash, type, expires_at) VALUES (?,?,?,?,?)',
-    id(), userId, sha(token), type, toDbTs(new Date(Date.now() + hours * 36e5)),
-  )
+  await tx(async () => {
+    await run(`DELETE FROM auth_tokens WHERE user_id = ? AND type = ? AND used_at IS NULL`, userId, type)
+    await run(
+      'INSERT INTO auth_tokens (id, user_id, token_hash, type, expires_at) VALUES (?,?,?,?,?)',
+      id(), userId, sha(token), type, toDbTs(new Date(Date.now() + hours * 36e5)),
+    )
+  })
   return token
 }
 export async function consumeToken(token, kind) {
-  if (!token || typeof token !== 'string') return null
   const type = TOKEN_TYPE[kind]
+  if (!type || !token || typeof token !== 'string') return null
+  // Single use and expiry enforced atomically in one statement.
   const row = await one(
-    `SELECT * FROM auth_tokens WHERE token_hash = ? AND type = ? AND used_at IS NULL
-       AND expires_at > CURRENT_TIMESTAMP`, sha(token), type,
+    `UPDATE auth_tokens
+        SET used_at = CURRENT_TIMESTAMP
+      WHERE token_hash = ? AND type = ? AND used_at IS NULL AND expires_at > CURRENT_TIMESTAMP
+      RETURNING user_id`,
+    sha(token), type,
   )
   if (!row) return null
-  // Single use, enforced atomically.
-  const used = await run(`UPDATE auth_tokens SET used_at = CURRENT_TIMESTAMP WHERE id = ? AND used_at IS NULL`, row.id)
-  if (!used.changes) return null
-  return one('SELECT * FROM users WHERE id = ?', row.user_id)
+  const user = await one('SELECT * FROM users WHERE id = ?', row.user_id)
+  if (!user) return null
+  const { password_hash, ...safeUser } = user
+  return safeUser
 }
 
 /* ── middleware ────────────────────────────────────────────────────────── */
@@ -155,25 +160,50 @@ export function requireRole(minimum) {
 export const isAdmin = (u) => !!u && (u.role === 'admin' || u.role === 'super_admin')
 export const isStaff = (u) => !!u && (RANK[u.role] ?? -1) >= 1
 
-/* ── rate limiting (per process) ───────────────────────────────────────── */
-const buckets = new Map()
-export function rateLimit(key, limit, windowMs) {
-  const now = Date.now()
-  const entry = buckets.get(key)
-  if (!entry || entry.reset < now) {
-    buckets.set(key, { count: 1, reset: now + windowMs })
-    return { ok: true, remaining: limit - 1 }
+/* ── rate limiting (database-backed, atomic) ───────────────────────────── */
+export async function rateLimit(key, limit, windowMs) {
+  const nowMs = Date.now()
+  const windowBucket = Math.floor(nowMs / windowMs)
+  const windowStart = new Date(windowBucket * windowMs)
+  const bucketId = `rl:${windowMs}:${key}:${windowBucket}`
+
+  const row = await one(
+    `INSERT INTO audit_rate_limits (id, category, identifier, window_start, request_count, updated_at)
+     VALUES (?, 'global', ?, ?, 1, CURRENT_TIMESTAMP)
+     ON CONFLICT (id) DO UPDATE
+       SET request_count = audit_rate_limits.request_count + 1,
+           updated_at = CURRENT_TIMESTAMP
+     RETURNING request_count`,
+    bucketId, key, toDbTs(windowStart),
+  )
+
+  // Clean up expired buckets for this identifier, plus occasional sweep of stale rl: rows.
+  await run(
+    `DELETE FROM audit_rate_limits
+      WHERE category = 'global' AND identifier = ? AND id LIKE 'rl:%' AND id <> ? AND window_start <= ?`,
+    key, bucketId, toDbTs(windowStart),
+  )
+  if (Math.random() < 0.02) {
+    await run(
+      `DELETE FROM audit_rate_limits
+        WHERE category = 'global' AND id LIKE 'rl:%' AND window_start < ?`,
+      toDbTs(new Date(nowMs - 86_400_000)),
+    )
   }
-  entry.count += 1
-  if (buckets.size > 5000) for (const [k, v] of buckets) if (v.reset < now) buckets.delete(k)
-  return { ok: entry.count <= limit, remaining: Math.max(0, limit - entry.count) }
+
+  const count = Number(row?.request_count || 0)
+  return { ok: count <= limit, remaining: Math.max(0, limit - count) }
 }
 export function limiter(limit, windowMs, keyFn) {
-  return (req, res, next) => {
-    const key = `${keyFn(req)}:${req.path}`
-    const { ok } = rateLimit(key, limit, windowMs)
-    if (!ok) return res.status(429).json({ error: 'Too many requests. Please wait a moment and try again.' })
-    next()
+  return async (req, res, next) => {
+    try {
+      const key = `${keyFn(req)}:${req.path}`
+      const { ok } = await rateLimit(key, limit, windowMs)
+      if (!ok) return res.status(429).json({ error: 'Too many requests. Please wait a moment and try again.' })
+      next()
+    } catch (err) {
+      next(err)
+    }
   }
 }
 
@@ -190,11 +220,13 @@ export async function bootstrapAdmin() {
   }
   const adminId = id()
   const name = (process.env.ADMIN_NAME || 'Inspectra Operator').slice(0, 80)
-  await run(
+  const inserted = await run(
     `INSERT INTO users (id, email, password_hash, full_name, role, email_verified_at, company_name)
-     VALUES (?,?,?,?,?,CURRENT_TIMESTAMP,?)`,
+     VALUES (?,?,?,?,?,CURRENT_TIMESTAMP,?)
+     ON CONFLICT (email) DO NOTHING`,
     adminId, email, hashPassword(password), name, 'super_admin', 'Inspectra Technologies',
   )
+  if (!inserted.changes) return
   await audit({ id: adminId, email, role: 'super_admin' }, 'admin.bootstrap', 'users', adminId, { generated })
   if (generated) {
     const dir = path.resolve(process.env.DATA_DIR || 'data')

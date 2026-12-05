@@ -2,7 +2,7 @@ import express from 'express'
 import { one, run, id, audit } from '../db.mjs'
 import {
   hashPassword, verifyPassword, upgradePassword, passwordProblem, createSession, destroySession,
-  issueToken, consumeToken, limiter, safeJson, bearerToken,
+  revokeAllSessions, issueToken, consumeToken, limiter, safeJson, bearerToken,
 } from '../auth.mjs'
 import { sendMail, templates, mailConfigured, baseUrl, sandboxNotice } from '../mail.mjs'
 import { notify } from '../notify.mjs'
@@ -175,7 +175,7 @@ router.post('/reset-password', emailLimit, wrap(async (req, res) => {
   const user = await consumeToken(String(token || ''), 'reset')
   if (!user) return res.status(400).json({ error: 'This reset link is invalid or has expired.' })
   await run(`UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, hashPassword(password), user.id)
-  await run('DELETE FROM sessions WHERE user_id = ?', user.id) // revoke all active sessions
+  await revokeAllSessions(user.id)
   await audit(user, 'PASSWORD_RESET', 'users', user.id, {}, req.ip)
   res.json({ ok: true, message: 'Password updated. Sign in with your new password.' })
 }))
@@ -191,7 +191,7 @@ router.post('/change-password', wrap(async (req, res) => {
   const pwErr = passwordProblem(password)
   if (pwErr) return res.status(400).json({ error: pwErr })
   await run(`UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, hashPassword(password), req.user.id)
-  await run('DELETE FROM sessions WHERE user_id = ?', req.user.id) // revoke other sessions too
+  await revokeAllSessions(req.user.id)
   await destroySession(req, res)
   await audit(req.user, 'PASSWORD_CHANGED', 'users', req.user.id, {}, req.ip)
   res.json({ ok: true, message: 'Password changed. Please sign in again.', signed_out: true })
@@ -240,7 +240,7 @@ router.get('/sessions', wrap(async (req, res) => {
 }))
 router.post('/sessions/revoke-all', wrap(async (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Authentication required.' })
-  await run('DELETE FROM sessions WHERE user_id = ?', req.user.id)
+  await revokeAllSessions(req.user.id)
   await destroySession(req, res)
   await audit(req.user, 'SESSIONS_REVOKED', 'users', req.user.id, { token_present: !!bearerToken(req) })
   res.json({ ok: true })

@@ -329,6 +329,16 @@ CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS audit_rate_limits (
+  id TEXT PRIMARY KEY,
+  category TEXT NOT NULL CHECK (category IN ('admin','global')),
+  identifier TEXT NOT NULL,
+  window_start TEXT NOT NULL,
+  request_count INTEGER NOT NULL DEFAULT 0 CHECK (request_count >= 0),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 `
   db.exec(SCHEMA)
 
@@ -522,6 +532,8 @@ CREATE INDEX IF NOT EXISTS idx_email_delivery_report ON email_delivery_logs(repo
 CREATE INDEX IF NOT EXISTS idx_email_delivery_customer ON email_delivery_logs(customer_id);
 CREATE INDEX IF NOT EXISTS idx_email_logs_created ON email_logs(created_at);
 CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_logs(created_at);
+CREATE INDEX IF NOT EXISTS idx_audit_rate_limits_window ON audit_rate_limits(window_start DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_rate_limits_cat ON audit_rate_limits(category, identifier, window_start DESC);
 `)
 
   try {
