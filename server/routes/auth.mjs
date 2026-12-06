@@ -13,6 +13,7 @@ const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).cat
    session cookie lands on a different host. APP_URL wins only when explicitly set. */
 const appOrigin = (req) => (process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '')
 const emailLimit = limiter(12, 60_000, (r) => r.ip)
+const resendTargetLimit = limiter(3, 60_000, (r) => norm(r.body?.email) || r.ip)
 const norm = (s) => String(s || '').trim().toLowerCase()
 export const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(e) && e.length <= 254
 
@@ -61,7 +62,7 @@ router.post('/register', emailLimit, wrap(async (req, res) => {
   const token = await issueToken(userId, 'verify', 24)
   const link = `${appOrigin(req)}/verify-email?token=${token}`
   const user = await one('SELECT * FROM users WHERE id = ?', userId)
-  sendMail({ to: mail, ...templates.verify(name.split(' ')[0], link), userId, sentBy: userId })
+  const mailRes = await sendMail({ to: mail, ...templates.verify(name.split(' ')[0], link), userId, sentBy: userId })
   await notify(user, {
     type: 'account', title: 'Welcome to Inspectra Technologies',
     body: 'Verify your email address, then add your first website to request an audit.',
@@ -70,9 +71,14 @@ router.post('/register', emailLimit, wrap(async (req, res) => {
   await audit({ id: userId, email: mail, role: 'customer' }, 'USER_REGISTERED', 'users', userId, {}, req.ip)
   res.status(201).json({
     ok: true,
-    message: 'Account created. Check your email to verify your address.',
+    message: mailRes.ok
+      ? 'Account created. Verification email sent — check your inbox or spam folder.'
+      : mailConfigured()
+        ? 'Account created, but the verification email could not be sent right now. Use Resend Verification to try again.'
+        : 'Account created. Email delivery is not configured on this deployment.',
     email: mail,
-    email_delivery: mailConfigured() ? 'sent' : 'not_configured',
+    email_delivery: mailRes.ok ? 'accepted' : (mailConfigured() ? 'failed' : 'not_configured'),
+    email_error: !mailRes.ok && mailConfigured() ? mailRes.userError : undefined,
     dev_verification_url: devLinkAllowed() ? link : undefined,
     sandbox_notice: mailConfigured() ? sandboxNotice().message : null,
   })
@@ -137,19 +143,48 @@ router.post('/verify-email', wrap(async (req, res) => {
   res.json({ ok: true, message: 'Email verified. You can now sign in.' })
 }))
 
-router.post('/resend-verification', emailLimit, wrap(async (req, res) => {
+router.post('/resend-verification', emailLimit, resendTargetLimit, wrap(async (req, res) => {
   const mail = norm(req.body?.email)
+  if (!validEmail(mail)) return res.status(400).json({ error: 'Enter a valid email address.' })
+  if (!mailConfigured() && !devLinkAllowed()) {
+    console.warn('[auth] resend-verification blocked: email delivery is not configured')
+    return res.status(503).json({
+      error: 'Email delivery is not configured on this server. Please contact support.',
+      code: 'email_not_configured',
+    })
+  }
+  console.info('[auth] resend-verification requested', { domain: mail.split('@')[1] || 'unknown' })
   const user = await one('SELECT * FROM users WHERE email = ?', mail)
-  // Same response whether or not the account exists (no account enumeration).
+  // Same generic response whether or not the account exists or is already verified.
   if (user && !user.email_verified_at) {
     const token = await issueToken(user.id, 'verify', 24)
     const link = `${appOrigin(req)}/verify-email?token=${token}`
-    sendMail({ to: mail, ...templates.verify(user.full_name.split(' ')[0], link), userId: user.id })
+    const mailRes = await sendMail({ to: mail, ...templates.verify(user.full_name.split(' ')[0], link), userId: user.id })
     if (devLinkAllowed()) {
-      return res.json({ ok: true, message: 'Verification email re-sent.', dev_verification_url: link })
+      return res.json({
+        ok: true,
+        email_delivery: 'not_configured',
+        message: 'Email delivery is not configured on this development server. Use the verification link below.',
+        dev_verification_url: link,
+      })
     }
+    if (!mailRes.ok) {
+      const status = mailRes.httpStatus === 429 ? 429 : (mailRes.httpStatus === 503 ? 503 : 502)
+      return res.status(status).json({
+        error: mailRes.userError || 'Could not send verification email. Please try again later.',
+        code: 'email_send_failed',
+        email_delivery: 'failed',
+        sandbox: !!mailRes.sandbox,
+      })
+    }
+    return res.json({
+      ok: true,
+      email_delivery: 'accepted',
+      message: 'Verification email sent. Resend accepted the request — check your inbox or spam folder.',
+      sandbox_notice: sandboxNotice().message,
+    })
   }
-  res.json({ ok: true, message: 'If an unverified account exists for that address, a new link has been sent.' })
+  res.json({ ok: true, message: 'If an unverified account exists for that address, a verification email has been sent.' })
 }))
 
 router.post('/forgot-password', emailLimit, wrap(async (req, res) => {

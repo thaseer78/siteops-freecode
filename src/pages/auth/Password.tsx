@@ -13,6 +13,8 @@ export function VerifyEmailPage() {
   const [message, setMessage] = useState('')
   const [email, setEmail] = useState(prefill)
   const [resent, setResent] = useState<string | null>(null)
+  const [resendError, setResendError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   const [devLink, setDevLink] = useState<string | null>(null)
   const navigate = useNavigate()
   const fired = useRef(false)
@@ -29,13 +31,18 @@ export function VerifyEmailPage() {
 
   async function resend(e: React.FormEvent) {
     e.preventDefault()
+    setBusy(true)
     setResent(null)
+    setResendError(null)
+    setDevLink(null)
     try {
       const r = await api.post<{ message: string; dev_verification_url?: string }>('/auth/resend-verification', { email })
       setResent(r.message)
       if (r.dev_verification_url) setDevLink(r.dev_verification_url)
     } catch (err) {
-      setMessage((err as Error).message)
+      setResendError((err as Error).message)
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -64,21 +71,29 @@ export function VerifyEmailPage() {
               <p className="mt-1">{message}</p>
             </div>
           </div>
-          <form onSubmit={resend} className="space-y-3">
-            <Field label="Email address" htmlFor="e"><input id="e" type="email" className="input" required value={email} onChange={(ev) => setEmail(ev.target.value)} /></Field>
-            <button className="btn-ghost w-full py-3" type="submit">Send a new link</button>
+          <form onSubmit={resend} className="space-y-3" noValidate>
+            <InlineError message={resendError} />
+            <Field label="Email address" htmlFor="e"><input id="e" type="email" className="input" required value={email} onChange={(ev) => setEmail(ev.target.value)} placeholder="you@company.com" /></Field>
+            <button className="btn-ghost w-full py-3" type="submit" disabled={busy}>{busy ? <><Spinner /> Sending…</> : 'Send a new link'}</button>
+            {resent && <p className="rounded-lg bg-primary-50 px-3 py-2 text-[12.5px] text-primary-800">{resent}</p>}
+            {devLink && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-[12px] leading-relaxed text-amber-900">
+                Email is not configured on this deployment. <Link className="font-semibold underline" to={devLink.replace(window.location.origin, '')}>Open the link directly</Link>.
+              </div>
+            )}
           </form>
         </div>
       )}
       {state === 'idle' && (
-        <form onSubmit={resend} className="space-y-4">
+        <form onSubmit={resend} className="space-y-4" noValidate>
           <div className="flex items-start gap-3 rounded-xl border border-primary-200 bg-primary-50 p-4 text-[13px] leading-relaxed text-primary-900">
             <MailCheck size={18} className="mt-0.5 shrink-0" /> Enter your email and we’ll send a fresh verification link.
           </div>
+          <InlineError message={resendError} />
           <Field label="Email address" htmlFor="em">
             <input id="em" type="email" className="input" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" />
           </Field>
-          <button type="submit" className="btn-primary w-full py-3">Send verification link</button>
+          <button type="submit" className="btn-primary w-full py-3" disabled={busy}>{busy ? <><Spinner /> Sending…</> : 'Send verification link'}</button>
           {resent && <p className="rounded-lg bg-primary-50 px-3 py-2 text-[12.5px] text-primary-800">{resent}</p>}
           {devLink && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-[12px] leading-relaxed text-amber-900">

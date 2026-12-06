@@ -9,7 +9,7 @@ export function RegisterPage() {
   const [form, setForm] = useState({ full_name: '', email: '', company: '', password: '', confirm: '' })
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [done, setDone] = useState<{ email: string; devLink?: string; delivery: string } | null>(null)
+  const [done, setDone] = useState<{ email: string; devLink?: string; delivery: string; emailError?: string } | null>(null)
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }))
 
@@ -20,10 +20,10 @@ export function RegisterPage() {
     if (form.password.length < 10) return setError('Use at least 10 characters with letters and numbers.')
     setBusy(true)
     try {
-      const res = await api.post<{ email: string; email_delivery: string; dev_verification_url?: string }>('/auth/register', {
+      const res = await api.post<{ email: string; email_delivery: string; email_error?: string; dev_verification_url?: string }>('/auth/register', {
         full_name: form.full_name, email: form.email, company: form.company, password: form.password,
       })
-      setDone({ email: res.email, devLink: res.dev_verification_url, delivery: res.email_delivery })
+      setDone({ email: res.email, devLink: res.dev_verification_url, delivery: res.email_delivery, emailError: res.email_error })
     } catch (err) {
       setError((err as Error).message)
     } finally {
@@ -32,16 +32,29 @@ export function RegisterPage() {
   }
 
   if (done) {
+    const failed = done.delivery === 'failed'
     return (
-      <AuthLayout title="Check your inbox" subtitle={`We sent a verification link to ${done.email}.`}>
+      <AuthLayout
+        title={failed ? 'Account created — email not sent' : 'Check your inbox'}
+        subtitle={failed ? `We could not send the verification email to ${done.email}.` : `Verification link prepared for ${done.email}.`}
+      >
         <div className="space-y-4">
-          <div className="flex items-start gap-3 rounded-xl border border-primary-200 bg-primary-50 p-4">
-            <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-primary-700" />
-            <div className="text-[13px] leading-relaxed text-primary-900">
-              <p className="font-semibold">Account created</p>
-              <p className="mt-1">Click the link in the email to activate your account. The link expires in 24 hours.</p>
+          <div className={`flex items-start gap-3 rounded-xl border p-4 ${failed ? 'border-red-200 bg-red-50' : 'border-primary-200 bg-primary-50'}`}>
+            <CheckCircle2 size={18} className={`mt-0.5 shrink-0 ${failed ? 'text-red-700' : 'text-primary-700'}`} />
+            <div className={`text-[13px] leading-relaxed ${failed ? 'text-red-900' : 'text-primary-900'}`}>
+              <p className="font-semibold">{failed ? 'Verification email failed' : 'Account created'}</p>
+              <p className="mt-1">
+                {failed
+                  ? (done.emailError || 'The email provider rejected the verification email. You can retry from the verification page.')
+                  : 'Click the link in the email to activate your account. The link expires in 24 hours.'}
+              </p>
             </div>
           </div>
+          {failed && (
+            <Link to={`/verify-email?email=${encodeURIComponent(done.email)}`} className="btn-primary w-full">
+              Retry verification email <ArrowRight size={15} />
+            </Link>
+          )}
           {done.delivery === 'not_configured' && done.devLink && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
               <p className="text-[12.5px] font-semibold text-amber-900">Email delivery is not configured on this deployment</p>

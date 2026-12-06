@@ -1,13 +1,25 @@
 import { run, one, id } from './db.mjs'
 
 const API = 'https://api.resend.com/emails'
-export const mailConfigured = () => !!process.env.RESEND_API_KEY
+const apiKey = () => (process.env.RESEND_API_KEY || '').trim()
+export const mailConfigured = () => !!apiKey()
 
 /** Public base URL for links inside emails: explicit APP_URL, else the request origin. */
 export const baseUrl = (req) =>
   (process.env.APP_URL || (req ? `${req.protocol}://${req.get('host')}` : 'http://localhost:3000')).replace(/\/$/, '')
 
-export const senderEmail = () => process.env.RESEND_FROM_EMAIL || process.env.MAIL_FROM || 'Inspectra Technologies <onboarding@resend.dev>'
+const SENDER_RE = /^([^<>\r\n]+<)?[^<>\s@]+@[^<>\s@]+\.[^<>\s@]+>?$/
+export const senderEmail = () =>
+  (process.env.RESEND_FROM_EMAIL || process.env.MAIL_FROM || '').trim() || 'Inspectra Technologies <onboarding@resend.dev>'
+
+export const senderValidationError = () => {
+  const configured = (process.env.RESEND_FROM_EMAIL || process.env.MAIL_FROM || '').trim()
+  if (!configured) return null
+  if (!SENDER_RE.test(configured) || (configured.includes('<') !== configured.includes('>'))) {
+    return 'Configured sender address (RESEND_FROM_EMAIL / MAIL_FROM) is invalid. Use "Name <email@domain.com>" or "email@domain.com".'
+  }
+  return null
+}
 
 const SANDBOX_SENDER = /onboarding@resend\.dev/i
 const isSandbox = () => SANDBOX_SENDER.test(senderEmail())
@@ -106,10 +118,28 @@ export async function sendMail({
 
   if (!mailConfigured()) {
     const logId = id()
+    console.warn('[mail] resend skipped (not configured)', { kind: kind || 'transactional', logId })
     await finishClaim('failed')
     await logDelivery('failed', { id: logId, error: 'RESEND_API_KEY is not set' })
     await logLegacy('not_configured', { id: logId, error: 'RESEND_API_KEY is not set' })
-    return { ok: false, status: 'failed', error: 'Email delivery is not configured on this deployment.', logId }
+    return {
+      ok: false,
+      status: 'failed',
+      httpStatus: 503,
+      error: 'Email delivery is not configured on this deployment.',
+      userError: 'Email delivery is not configured on this server. Please contact support.',
+      logId,
+    }
+  }
+
+  const senderErr = senderValidationError()
+  if (senderErr) {
+    const logId = id()
+    console.error('[mail] resend rejected (invalid sender config)', { kind: kind || 'transactional', logId })
+    await finishClaim('failed')
+    await logDelivery('failed', { id: logId, error: senderErr })
+    await logLegacy('failed', { id: logId, error: senderErr })
+    return { ok: false, status: 'failed', httpStatus: 500, error: senderErr, userError: senderErr, logId }
   }
 
   const body = {
@@ -117,33 +147,62 @@ export async function sendMail({
     to: [to], subject, html, text,
     ...(attachments.length ? { attachments } : {}),
   }
+  const toDomain = String(to || '').split('@')[1] || 'unknown'
+  console.info('[mail] resend request initiated', { kind: kind || 'transactional', toDomain, sandbox: isSandbox() })
   try {
     const res = await fetch(API, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${apiKey()}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(15_000),
     })
     const json = await res.json().catch(() => ({}))
     if (!res.ok) {
       const err = json?.message || json?.error?.message || `Resend returned HTTP ${res.status}`
+      let userError = 'Could not send email via the email provider. Please try again later.'
+      if (res.status === 401) {
+        userError = 'Email provider authentication failed. Please contact support.'
+      } else if (res.status === 403) {
+        userError = isSandbox()
+          ? 'Email delivery is restricted by Resend sandbox mode (onboarding@resend.dev). Verify a custom domain in Resend to send to customer addresses.'
+          : 'Email provider rejected the sender or recipient. Verify your sending domain in Resend.'
+      } else if (res.status === 422) {
+        userError = 'Email provider rejected the recipient or sender address format.'
+      } else if (res.status === 429) {
+        userError = 'Email provider rate limit reached. Please wait a moment and try again.'
+      }
       await finishClaim('failed')
       const logId = id()
+      console.error('[mail] resend api rejected', {
+        kind: kind || 'transactional', httpStatus: res.status, logId, sandbox: isSandbox(), error: err,
+      })
       await logDelivery('failed', { id: logId, error: err })
       await logLegacy('failed', { id: logId, error: err })
-      return { ok: false, status: 'failed', error: err, logId, sandbox: isSandbox() }
+      return { ok: false, status: 'failed', httpStatus: res.status, error: err, userError, logId, sandbox: isSandbox() }
     }
     await finishClaim('completed')
     const logId = id()
+    console.info('[mail] resend api accepted', {
+      kind: kind || 'transactional', httpStatus: res.status, logId, providerId: json?.id || null,
+    })
     await logDelivery('sent', { id: logId, providerId: json?.id })
     await logLegacy('sent', { id: logId, providerId: json?.id })
-    return { ok: true, status: 'sent', logId, providerId: json?.id }
+    return { ok: true, status: 'sent', httpStatus: res.status, logId, providerId: json?.id }
   } catch (err) {
     const logId = id()
     const message = String(err.message).slice(0, 400)
+    console.error('[mail] resend network failure', { kind: kind || 'transactional', logId, error: message })
     await finishClaim('failed')
     await logDelivery('failed', { id: logId, error: message })
     await logLegacy('failed', { id: logId, error: message })
-    return { ok: false, status: 'failed', error: message, logId }
+    return {
+      ok: false,
+      status: 'failed',
+      httpStatus: 503,
+      error: message,
+      userError: 'Could not reach the email provider. Please try again in a moment.',
+      logId,
+    }
   }
 }
 
