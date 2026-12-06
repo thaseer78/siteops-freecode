@@ -195,6 +195,12 @@ CREATE TABLE IF NOT EXISTS audit_reports (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   customer_id TEXT,
   status TEXT NOT NULL DEFAULT 'completed' CHECK (status IN ('running','completed','failed')),
+  approval_status TEXT NOT NULL DEFAULT 'pending' CHECK (approval_status IN ('pending','approved','rejected')),
+  approved_at TEXT,
+  rejected_at TEXT,
+  reviewed_by TEXT,
+  rejection_reason TEXT,
+  approval_notified_at TEXT,
   url TEXT NOT NULL,
   strategy TEXT NOT NULL DEFAULT 'both',
   mobile_scores TEXT,
@@ -410,6 +416,12 @@ CREATE TABLE IF NOT EXISTS audit_rate_limits (
           user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
           customer_id TEXT,
           status TEXT NOT NULL DEFAULT 'completed' CHECK (status IN ('running','completed','failed')),
+          approval_status TEXT NOT NULL DEFAULT 'pending' CHECK (approval_status IN ('pending','approved','rejected')),
+          approved_at TEXT,
+          rejected_at TEXT,
+          reviewed_by TEXT,
+          rejection_reason TEXT,
+          approval_notified_at TEXT,
           url TEXT NOT NULL,
           strategy TEXT NOT NULL DEFAULT 'both',
           mobile_scores TEXT,
@@ -471,6 +483,12 @@ CREATE TABLE IF NOT EXISTS audit_rate_limits (
   addColumn('audit_requests', 'updated_at', 'TEXT')
   addColumn('audit_reports', 'customer_id', 'TEXT')
   addColumn('audit_reports', 'status', `TEXT NOT NULL DEFAULT 'completed'`)
+  addColumn('audit_reports', 'approval_status', `TEXT NOT NULL DEFAULT 'pending' CHECK (approval_status IN ('pending','approved','rejected'))`)
+  addColumn('audit_reports', 'approved_at', 'TEXT')
+  addColumn('audit_reports', 'rejected_at', 'TEXT')
+  addColumn('audit_reports', 'reviewed_by', 'TEXT')
+  addColumn('audit_reports', 'rejection_reason', 'TEXT')
+  addColumn('audit_reports', 'approval_notified_at', 'TEXT')
   addColumn('audit_reports', 'failure_reason', 'TEXT')
   addColumn('audit_reports', 'pdf_file_path', 'TEXT')
   addColumn('audit_reports', 'audited_at', 'TEXT')
@@ -525,6 +543,7 @@ CREATE INDEX IF NOT EXISTS idx_audit_requests_website ON audit_requests(website_
 CREATE INDEX IF NOT EXISTS idx_reports_user ON audit_reports(user_id, fetched_at);
 CREATE INDEX IF NOT EXISTS idx_reports_website ON audit_reports(website_id);
 CREATE INDEX IF NOT EXISTS idx_reports_customer ON audit_reports(customer_id);
+CREATE INDEX IF NOT EXISTS idx_audit_reports_approval_status ON audit_reports(approval_status, fetched_at DESC);
 CREATE INDEX IF NOT EXISTS idx_report_history_website ON report_history(website_id, recorded_at);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, read_at);
 CREATE INDEX IF NOT EXISTS idx_email_delivery_status ON email_delivery_logs(status, created_at);

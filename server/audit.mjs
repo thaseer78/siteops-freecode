@@ -383,11 +383,11 @@ export async function persistReport(request, actor, dual) {
   const summary = executiveSummary(website?.display_name || website?.name || request.url, mobile, desktop)
   await tx(async () => {
     await run(
-      `INSERT INTO audit_reports (id, audit_request_id, website_id, user_id, customer_id, status, url, strategy,
+      `INSERT INTO audit_reports (id, audit_request_id, website_id, user_id, customer_id, status, approval_status, url, strategy,
         mobile_scores, desktop_scores, core_metrics, findings, recommendations, executive_summary,
         performance, seo, accessibility, best_practices, overall, metrics, lighthouse_version,
         audited_at, fetched_at)
-       VALUES (?,?,?,?,?,'completed',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,
+       VALUES (?,?,?,?,?,'completed','pending',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,
       reportId, request.id, request.website_id, request.user_id, request.customer_id || request.user_id,
       dual.finalUrl || request.url, 'both',
       JSON.stringify(mobile?.scores || null), JSON.stringify(desktop?.scores || null),

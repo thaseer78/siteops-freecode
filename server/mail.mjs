@@ -291,4 +291,13 @@ export const templates = {
     }),
     kind: 'audit_completed',
   }),
+  reportApproved: (name, website, reportId, base = baseUrl()) => ({
+    subject: `Your Inspectra report is ready — ${website}`,
+    html: layout({
+      heading: 'Your audit report has been approved',
+      intro: `Hi ${name}, our team has reviewed and approved your website audit report for <strong>${website}</strong>. You can now view scores, findings, and download the PDF.`,
+      cta: 'View approved report', ctaUrl: `${base}/dashboard/reports/${reportId}`,
+    }),
+    kind: 'report_approved',
+  }),
 }
