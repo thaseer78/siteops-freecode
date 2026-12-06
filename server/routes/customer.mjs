@@ -66,6 +66,8 @@ export function reportShape(r) {
     website_id: r.website_id,
     url: r.url,
     status: r.status,
+    approval_status: r.approval_status || 'pending',
+    approved_at: r.approved_at || null,
     strategy: r.strategy,
     mobile_scores: mobile || legacy,
     desktop_scores: desktop,
@@ -109,8 +111,8 @@ router.get(['/dashboard', '/overview'], wrap(async (req, res) => {
   const uid = req.user.id
   const websites = await all(
     `SELECT w.*, 
-            (SELECT overall FROM audit_reports r WHERE r.website_id = w.id ORDER BY r.fetched_at DESC LIMIT 1) AS latest_score,
-            (SELECT fetched_at FROM audit_reports r WHERE r.website_id = w.id ORDER BY r.fetched_at DESC LIMIT 1) AS latest_at,
+            (SELECT overall FROM audit_reports r WHERE r.website_id = w.id AND r.approval_status = 'approved' ORDER BY r.fetched_at DESC LIMIT 1) AS latest_score,
+            (SELECT fetched_at FROM audit_reports r WHERE r.website_id = w.id AND r.approval_status = 'approved' ORDER BY r.fetched_at DESC LIMIT 1) AS latest_at,
             (SELECT status FROM audit_requests a WHERE a.website_id = w.id ORDER BY a.requested_at DESC LIMIT 1) AS latest_request_status
        FROM websites w WHERE w.customer_id = ? AND w.status = 'active' ORDER BY w.created_at DESC`, uid,
   )
@@ -130,16 +132,16 @@ router.get(['/dashboard', '/overview'], wrap(async (req, res) => {
   const recentReports = await all(
     `SELECT r.id, r.url, r.overall, r.performance, r.seo, r.accessibility, r.best_practices,
             r.mobile_scores, r.desktop_scores, r.fetched_at, r.audited_at, r.audit_request_id,
-            w.name AS website_name
+            r.approval_status, r.approved_at, w.name AS website_name
        FROM audit_reports r JOIN websites w ON w.id = r.website_id
-      WHERE r.customer_id = ? ORDER BY r.fetched_at DESC LIMIT 5`, uid,
+      WHERE r.customer_id = ? AND r.approval_status = 'approved' ORDER BY r.fetched_at DESC LIMIT 5`, uid,
   )
   const recent = await all(
     `SELECT id, type, title, body, message, link, action_url, read_at, is_read, created_at
        FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 6`, uid,
   )
   const unread = Number((await one('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL', uid))?.n || 0)
-  const reportCount = Number((await one('SELECT COUNT(*) AS n FROM audit_reports WHERE customer_id = ?', uid))?.n || 0)
+  const reportCount = Number((await one(`SELECT COUNT(*) AS n FROM audit_reports WHERE customer_id = ? AND approval_status = 'approved'`, uid))?.n || 0)
   const scored = websites.filter((w) => w.latest_score != null)
   const health = scored.length ? Math.round(scored.reduce((s, w) => s + w.latest_score, 0) / scored.length) : null
 
@@ -156,8 +158,8 @@ router.get(['/dashboard', '/overview'], wrap(async (req, res) => {
 router.get('/websites', wrap(async (req, res) => {
   const rows = await all(
     `SELECT w.*,
-            (SELECT overall FROM audit_reports r WHERE r.website_id = w.id ORDER BY r.fetched_at DESC LIMIT 1) AS latest_score,
-            (SELECT fetched_at FROM audit_reports r WHERE r.website_id = w.id ORDER BY r.fetched_at DESC LIMIT 1) AS latest_at,
+            (SELECT overall FROM audit_reports r WHERE r.website_id = w.id AND r.approval_status = 'approved' ORDER BY r.fetched_at DESC LIMIT 1) AS latest_score,
+            (SELECT fetched_at FROM audit_reports r WHERE r.website_id = w.id AND r.approval_status = 'approved' ORDER BY r.fetched_at DESC LIMIT 1) AS latest_at,
             (SELECT status FROM audit_requests a WHERE a.website_id = w.id ORDER BY a.requested_at DESC LIMIT 1) AS latest_request_status,
             (SELECT COUNT(*) FROM audit_requests a WHERE a.website_id = w.id) AS audit_count
        FROM websites w WHERE w.customer_id = ? AND w.status = 'active' ORDER BY w.created_at DESC`, req.user.id,
@@ -214,7 +216,7 @@ router.get(['/audit-requests', '/audits'], wrap(async (req, res) => {
     `SELECT a.*, w.name AS website_name, w.display_name, w.url,
             r.id AS report_id, r.overall
        FROM audit_requests a JOIN websites w ON w.id = a.website_id
-       LEFT JOIN audit_reports r ON r.audit_request_id = a.id
+       LEFT JOIN audit_reports r ON r.audit_request_id = a.id AND r.approval_status = 'approved'
       WHERE a.customer_id = ? ORDER BY a.requested_at DESC LIMIT 100`, req.user.id,
   )
   res.json({ audits: rows.map(requestShape), requests: rows.map(requestShape) })
@@ -304,24 +306,15 @@ export async function executeAudit(requestId, actor, base) {
   try {
     const dual = await runDualAudit(request.url)
     const report = await persistReport(request, actor, dual)
-    const user = await one('SELECT * FROM users WHERE id = ?', request.user_id)
-    const prefs = safe(user?.notification_prefs, {})
     const websiteName = request.website_name || hostOf(request.url)
-    const summary = `Mobile ${report.mobile_scores ? safe(report.mobile_scores, {}).performance ?? '—' : '—'} · Desktop ${report.desktop_scores ? safe(report.desktop_scores, {}).performance ?? '—' : '—'}`
-    await notify(user, {
-      type: 'report', title: 'Audit complete',
-      body: `Your mobile and desktop audit for ${hostOf(request.url)} is ready. ${summary}`,
-      link: `/dashboard/reports/${report.id}`,
+    // Reports start as 'pending' approval; notify staff for review and do not notify the customer yet.
+    await notifyStaff({
+      type: 'report_pending',
+      title: 'Report pending approval',
+      body: `Audit for ${websiteName} (${hostOf(request.url)}) completed and is awaiting admin approval.`,
+      link: `/admin/reports/${report.id}`,
     })
-    sendPush(request.user_id, 'Audit complete', `${hostOf(request.url)} has a new report.`)
-    if (prefs.email_audits !== false && user) {
-      sendMail({
-        to: user.email,
-        ...templates.auditCompleted(user.full_name.split(' ')[0], websiteName, base),
-        userId: user.id, sentBy: actor?.id || null,
-      })
-    }
-    await audit(actor, 'AUDIT_EXECUTED', 'audit_requests', requestId, { report: report.id, overall: report.overall }, actor?.ip)
+    await audit(actor, 'AUDIT_EXECUTED', 'audit_requests', requestId, { report: report.id, overall: report.overall, approval_status: 'pending' }, actor?.ip)
     return report
   } catch (err) {
     const message = String(err.message).slice(0, 700)
@@ -351,7 +344,11 @@ router.post(['/audit-requests/:id/run', '/audits/:id/run'], auditLimit, wrap(asy
   }
   try {
     const report = await executeAudit(row.id, { ...req.user, ip: req.ip }, baseUrl(req))
-    res.json({ report: reportShape(report) })
+    res.json({
+      ok: true,
+      approval_status: report?.approval_status || 'pending',
+      report: report?.approval_status === 'approved' ? reportShape(report) : null,
+    })
   } catch (e) {
     res.status(502).json({ error: e.message })
   }
@@ -365,7 +362,7 @@ router.get(['/audit-requests/:id', '/audits/:id'], wrap(async (req, res) => {
       WHERE a.id = ? AND a.customer_id = ?`, req.params.id, req.user.id,
   )
   if (!row) return res.status(404).json({ error: 'Audit request not found.' })
-  const report = await one('SELECT * FROM audit_reports WHERE audit_request_id = ?', row.id)
+  const report = await one(`SELECT * FROM audit_reports WHERE audit_request_id = ? AND approval_status = 'approved'`, row.id)
   res.json({ audit: requestShape(row), request: requestShape(row), report: report ? reportShape(report) : null })
 }))
 
@@ -374,20 +371,23 @@ router.get('/reports', wrap(async (req, res) => {
   const rows = await all(
     `SELECT r.*, w.name AS website_name, w.id AS website_id
        FROM audit_reports r JOIN websites w ON w.id = r.website_id
-      WHERE r.customer_id = ? ORDER BY r.fetched_at DESC LIMIT 100`, req.user.id,
+      WHERE r.customer_id = ? AND r.approval_status = 'approved' ORDER BY r.fetched_at DESC LIMIT 100`, req.user.id,
   )
   res.json({ reports: rows.map((r) => ({ ...reportShape(r), website_name: r.website_name })) })
 }))
 
 router.get('/reports/:id', wrap(async (req, res) => {
   if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Report not found.' })
-  const report = await one('SELECT * FROM audit_reports WHERE id = ? AND customer_id = ?', req.params.id, req.user.id)
+  const report = await one(
+    `SELECT * FROM audit_reports WHERE id = ? AND customer_id = ? AND approval_status = 'approved'`,
+    req.params.id, req.user.id,
+  )
   if (!report) return res.status(404).json({ error: 'Report not found.' })
   const history = await all(
     `SELECT r.id, r.overall, r.mobile_scores, r.desktop_scores, r.fetched_at, r.audited_at,
             h.mobile_overall_avg, h.desktop_overall_avg
        FROM audit_reports r LEFT JOIN report_history h ON h.report_id = r.id
-      WHERE r.website_id = ? AND r.customer_id = ? ORDER BY r.fetched_at ASC LIMIT 30`,
+      WHERE r.website_id = ? AND r.customer_id = ? AND r.approval_status = 'approved' ORDER BY r.fetched_at ASC LIMIT 30`,
     report.website_id, req.user.id,
   )
   const website = await one('SELECT id, name, display_name, url FROM websites WHERE id = ? AND customer_id = ?',
@@ -417,7 +417,10 @@ router.get('/reports/:id', wrap(async (req, res) => {
 
 router.get('/reports/:id/pdf', wrap(async (req, res, next) => {
   if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Report not found.' })
-  const report = await one('SELECT id FROM audit_reports WHERE id = ? AND customer_id = ?', req.params.id, req.user.id)
+  const report = await one(
+    `SELECT id FROM audit_reports WHERE id = ? AND customer_id = ? AND approval_status = 'approved'`,
+    req.params.id, req.user.id,
+  )
   if (!report) return res.status(404).json({ error: 'Report not found.' })
   try {
     const generated = await reportFile(report.id)

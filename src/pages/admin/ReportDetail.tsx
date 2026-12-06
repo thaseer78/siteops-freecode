@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
-  AlertTriangle, ArrowLeft, Download, ExternalLink, FileText, Lock, Mail, Monitor, RefreshCw,
-  RotateCw, Send, ShieldAlert, Smartphone, StickyNote, Wand2,
+  AlertTriangle, ArrowLeft, CheckCircle2, Download, ExternalLink, FileText, Lock, Mail, Monitor, RefreshCw,
+  RotateCw, Send, ShieldAlert, ShieldCheck, Smartphone, StickyNote, Wand2, XCircle,
 } from 'lucide-react'
 import { api, downloadFile } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import type { EmailLog, Finding, Report, StrategyScores } from '../../lib/types'
 import { ErrorState, PageHeader, SkeletonRows, Spinner, useToast } from '../../components/ui'
 import { categoryLabel, formatDate, prettyHost, scoreTone, severityTone, timeAgo } from '../../lib/format'
+import { ApprovalStatusPill } from './Reports'
 
 interface Enquiry {
   id: string; status: string; url: string; website_name: string; customer: string; email: string
@@ -33,6 +34,8 @@ export default function AdminReportDetail() {
   const [data, setData] = useState<Payload | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const [rejectReason, setRejectReason] = useState('')
+  const [confirmAction, setConfirmAction] = useState<'approve' | 'reject' | null>(null)
   const canOperate = ['admin', 'super_admin'].includes(user?.role || '')
 
   const load = (quiet = false) => {
@@ -70,6 +73,33 @@ export default function AdminReportDetail() {
       tab?.close()
       push({ kind: 'error', title: 'Preview failed', body: (e as Error).message })
     } finally { setBusy(null) }
+  }
+
+  async function approve() {
+    setBusy('approve')
+    try {
+      const r = await api.post<{ ok: boolean; notified?: boolean }>(`/admin/reports/${id}/approve`)
+      push({
+        kind: 'success',
+        title: 'Report approved',
+        body: r.notified ? 'The report is now visible to the customer and notification was sent.' : 'The report is now visible to the customer.',
+      })
+      setConfirmAction(null)
+      load(true)
+    } catch (e) { push({ kind: 'error', title: 'Approval failed', body: (e as Error).message }) } finally { setBusy(null) }
+  }
+  async function reject() {
+    if (!rejectReason.trim()) {
+      push({ kind: 'error', title: 'Reason required', body: 'Enter a rejection reason before rejecting this report.' })
+      return
+    }
+    setBusy('reject')
+    try {
+      await api.post(`/admin/reports/${id}/reject`, { reason: rejectReason.trim() })
+      push({ kind: 'success', title: 'Report rejected', body: 'The report remains hidden from the customer.' })
+      setConfirmAction(null)
+      load(true)
+    } catch (e) { push({ kind: 'error', title: 'Rejection failed', body: (e as Error).message }) } finally { setBusy(null) }
   }
 
   async function send() {
@@ -220,6 +250,80 @@ export default function AdminReportDetail() {
         </div>
 
         <div className="space-y-4">
+          {/* Report approval */}
+          <div className="card card-pad">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-[14px] font-semibold text-ink-900">
+                <ShieldCheck size={15} className="text-ink-500" /> Customer visibility
+              </h2>
+              <ApprovalStatusPill status={report.approval_status} />
+            </div>
+            <p className="mt-1.5 text-[11.5px] leading-relaxed text-ink-500">
+              Customers can only view or download reports after explicit admin approval.
+            </p>
+            {(report.reviewer_name || report.approved_at || report.rejected_at) && (
+              <div className="mt-3 rounded-lg border border-ink-900/10 bg-surface2 px-3 py-2 text-[11.5px] text-ink-600">
+                <p>Reviewed by <strong className="text-ink-900">{report.reviewer_name || 'Admin'}</strong></p>
+                <p className="mt-0.5 text-[11px] text-ink-500">
+                  {formatDate(report.approved_at || report.rejected_at || report.fetched_at, true)}
+                </p>
+                {report.approval_status === 'rejected' && report.rejection_reason && (
+                  <p className="mt-1.5 text-red-700">Reason: {report.rejection_reason}</p>
+                )}
+              </div>
+            )}
+
+            {canOperate && (
+              <div className="mt-3 space-y-2">
+                {confirmAction === 'approve' ? (
+                  <div className="rounded-lg border border-primary-200 bg-primary-50 p-3 text-[12px]">
+                    <p className="font-semibold text-primary-900">Confirm approval?</p>
+                    <p className="mt-0.5 text-primary-800">This will make the report and PDF visible to the customer.</p>
+                    <div className="mt-2.5 flex gap-2">
+                      <button className="btn-primary flex-1 py-1.5 text-[12px]" onClick={approve} disabled={busy === 'approve'}>
+                        {busy === 'approve' ? <><Spinner size={12} /> Approving…</> : 'Confirm Approve'}
+                      </button>
+                      <button className="btn-ghost py-1.5 text-[12px]" onClick={() => setConfirmAction(null)} disabled={busy === 'approve'}>Cancel</button>
+                    </div>
+                  </div>
+                ) : confirmAction === 'reject' ? (
+                  <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-[12px]">
+                    <p className="font-semibold text-red-900">Confirm rejection</p>
+                    <textarea
+                      className="input mt-2 min-h-[70px] text-[12px]"
+                      placeholder="Explain why this report is rejected (internal record)..."
+                      value={rejectReason}
+                      onChange={(e) => setRejectReason(e.target.value)}
+                    />
+                    <div className="mt-2.5 flex gap-2">
+                      <button className="btn-primary flex-1 bg-red-600 py-1.5 text-[12px] hover:bg-red-700" onClick={reject} disabled={busy === 'reject'}>
+                        {busy === 'reject' ? <><Spinner size={12} /> Rejecting…</> : 'Confirm Reject'}
+                      </button>
+                      <button className="btn-ghost py-1.5 text-[12px]" onClick={() => setConfirmAction(null)} disabled={busy === 'reject'}>Cancel</button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex gap-2">
+                    <button
+                      className="btn-primary flex-1 py-2 text-[12.5px]"
+                      onClick={() => setConfirmAction('approve')}
+                      disabled={report.approval_status === 'approved' || !!busy}
+                    >
+                      <CheckCircle2 size={14} /> Approve Report
+                    </button>
+                    <button
+                      className="btn-ghost flex-1 border-red-200 py-2 text-[12.5px] text-red-700 hover:bg-red-50"
+                      onClick={() => setConfirmAction('reject')}
+                      disabled={!!busy}
+                    >
+                      <XCircle size={14} /> Reject Report
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
           {/* Manual send */}
           <div className="card card-pad">
             <h2 className="flex items-center gap-2 text-[14px] font-semibold text-ink-900"><Mail size={15} className="text-ink-500" /> Send report by email</h2>
@@ -232,9 +336,12 @@ export default function AdminReportDetail() {
               <span className="truncate text-[13px] font-medium text-ink-800">{enquiry.email}</span>
             </div>
             <p className="mt-1 text-[11px] text-ink-500">Sourced from the customer record. Not editable here.</p>
-            <button className="btn-primary mt-3 w-full" onClick={send} disabled={!canOperate || busy === 'send'}>
+            <button className="btn-primary mt-3 w-full" onClick={send} disabled={!canOperate || report.approval_status !== 'approved' || busy === 'send'}>
               {busy === 'send' ? <><Spinner size={13} /> Sending…</> : <><Send size={14} /> Send report to customer</>}
             </button>
+            {report.approval_status !== 'approved' && (
+              <p className="mt-2 text-[11px] text-amber-700">Approve this report before emailing it to the customer.</p>
+            )}
             {!canOperate && <p className="mt-2 text-[11px] text-ink-500">Administrator access required to send.</p>}
           </div>
 

@@ -1,10 +1,10 @@
 import express from 'express'
 import { all, one, run, id, audit, isUuid } from '../db.mjs'
 import { requireAuth, requireRole, isStaff, isAdmin, limiter, safeJson } from '../auth.mjs'
-import { sendMail, layout, baseUrl, sandboxNotice, senderEmail, mailConfigured } from '../mail.mjs'
+import { sendMail, templates, layout, baseUrl, sandboxNotice, senderEmail, mailConfigured } from '../mail.mjs'
 import { reportFile, reportBundle } from '../pdf.mjs'
 import { notify } from '../notify.mjs'
-import { enqueueAudit, reportShape, requestShape } from './customer.mjs'
+import { enqueueAudit, executeAudit, reportShape, requestShape } from './customer.mjs'
 
 export const router = express.Router()
 router.use(requireAuth)
@@ -26,6 +26,7 @@ router.get(['/stats', '/overview'], requireRole('support'), wrap(async (req, res
     `SELECT COUNT(*) AS n FROM email_delivery_logs WHERE status = 'failed' AND kind = 'report'`,
   ))?.n || 0)
   const reports = Number((await one('SELECT COUNT(*) AS n FROM audit_reports'))?.n || 0)
+  const pendingReports = Number((await one(`SELECT COUNT(*) AS n FROM audit_reports WHERE approval_status = 'pending'`))?.n || 0)
   const scores = await all(`SELECT overall FROM audit_reports WHERE overall IS NOT NULL ORDER BY fetched_at DESC LIMIT 50`)
   const recentEnquiries = (await all(
     `SELECT a.id, a.status, a.strategy, a.requested_at, a.customer_notes, w.name AS website_name, w.url,
@@ -47,6 +48,7 @@ router.get(['/stats', '/overview'], requireRole('support'), wrap(async (req, res
     completedAudits: completed,
     failedDeliveries,
     reports,
+    pendingReports,
     avgScore: scores.length ? Math.round(scores.reduce((s, r) => s + r.overall, 0) / scores.length) : null,
     recentCustomers,
     recentEnquiries,
@@ -299,26 +301,153 @@ router.get('/audits', requireRole('support'), wrap(async (req, res) => {
 }))
 
 /* ── reports ───────────────────────────────────────────────────────────── */
+function adminReportMeta(r) {
+  return {
+    ...reportShape(r),
+    approval_status: r.approval_status || 'pending',
+    approved_at: r.approved_at || null,
+    rejected_at: r.rejected_at || null,
+    reviewed_by: r.reviewed_by || null,
+    reviewer_name: r.reviewer_name || null,
+    rejection_reason: r.rejection_reason || null,
+    approval_notified_at: r.approval_notified_at || null,
+  }
+}
+
 router.get('/reports', requireRole('support'), wrap(async (req, res) => {
+  const approval = String(req.query.approval_status || '').trim()
+  const where = ['pending', 'approved', 'rejected'].includes(approval) ? `WHERE r.approval_status = ?` : ''
+  const params = where ? [approval] : []
   const rows = await all(
-    `SELECT r.*, w.name AS website_name, u.full_name AS customer, u.email AS customer_email
-       FROM audit_reports r JOIN websites w ON w.id = r.website_id JOIN users u ON u.id = r.user_id
-      ORDER BY r.fetched_at DESC LIMIT 200`,
+    `SELECT r.*, w.name AS website_name, u.full_name AS customer, u.email AS customer_email,
+            rev.full_name AS reviewer_name
+       FROM audit_reports r
+       JOIN websites w ON w.id = r.website_id
+       JOIN users u ON u.id = r.user_id
+       LEFT JOIN users rev ON rev.id = r.reviewed_by
+      ${where}
+      ORDER BY CASE r.approval_status WHEN 'pending' THEN 0 WHEN 'rejected' THEN 1 ELSE 2 END, r.fetched_at DESC
+      LIMIT 200`,
+    ...params,
   )
   res.json({
     reports: rows.map((r) => ({
-      ...reportShape(r), website_name: r.website_name, customer: r.customer, customer_email: r.customer_email,
+      ...adminReportMeta(r), website_name: r.website_name, customer: r.customer, customer_email: r.customer_email,
     })),
   })
 }))
 
 router.get('/reports/:id', requireRole('support'), wrap(async (req, res) => {
   if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Report not found.' })
-  const report = await one('SELECT * FROM audit_reports WHERE id = ?', req.params.id)
+  const report = await one(
+    `SELECT r.*, rev.full_name AS reviewer_name
+       FROM audit_reports r LEFT JOIN users rev ON rev.id = r.reviewed_by
+      WHERE r.id = ?`,
+    req.params.id,
+  )
   if (!report) return res.status(404).json({ error: 'Report not found.' })
   const detail = await enquiryDetail(report.audit_request_id)
   if (!detail) return res.status(404).json({ error: 'Report not found.' })
-  res.json({ ...detail, report: { ...detail.report, website_name: detail.audit.website_name } })
+  res.json({
+    ...detail,
+    report: {
+      ...adminReportMeta(report),
+      website_name: detail.audit.website_name,
+    },
+  })
+}))
+
+router.post('/reports/:id/approve', requireRole('admin'), wrap(async (req, res) => {
+  if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Report not found.' })
+  const existing = await one('SELECT * FROM audit_reports WHERE id = ?', req.params.id)
+  if (!existing) return res.status(404).json({ error: 'Report not found.' })
+
+  await run(
+    `UPDATE audit_reports
+        SET approval_status = 'approved',
+            approved_at = COALESCE(approved_at, CURRENT_TIMESTAMP),
+            rejected_at = NULL,
+            rejection_reason = NULL,
+            reviewed_by = ?,
+            updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?`,
+    req.user.id, existing.id,
+  )
+  await audit(req.user, 'REPORT_APPROVED', 'audit_reports', existing.id, { previous_status: existing.approval_status || 'pending' }, req.ip)
+
+  // Atomically claim notification right so repeated approvals never duplicate customer alerts/emails.
+  let notified = false
+  const claimed = await run(
+    `UPDATE audit_reports SET approval_notified_at = CURRENT_TIMESTAMP WHERE id = ? AND approval_notified_at IS NULL`,
+    existing.id,
+  )
+  if (claimed.changes) {
+    try {
+      const customer = await one('SELECT * FROM users WHERE id = ?', existing.customer_id || existing.user_id)
+      const site = await one('SELECT name, display_name FROM websites WHERE id = ?', existing.website_id)
+      const siteName = site?.display_name || site?.name || existing.url
+      if (customer) {
+        await notify(customer, {
+          type: 'report',
+          title: 'Audit report approved',
+          body: `Your audit report for ${siteName} has been approved and is ready to view.`,
+          link: `/dashboard/reports/${existing.id}`,
+        })
+        const prefs = safeJson(customer.notification_prefs, {})
+        if (prefs.email_reports !== false && prefs.email_audits !== false && mailConfigured()) {
+          await sendMail({
+            to: customer.email,
+            ...templates.reportApproved(customer.full_name.split(' ')[0], siteName, existing.id, baseUrl(req)),
+            userId: customer.id,
+            sentBy: req.user.id,
+          })
+        }
+        notified = true
+      }
+    } catch (err) {
+      console.error('[admin] approval notification failed (non-fatal):', err.message)
+    }
+  }
+
+  const updated = await one(
+    `SELECT r.*, rev.full_name AS reviewer_name
+       FROM audit_reports r LEFT JOIN users rev ON rev.id = r.reviewed_by
+      WHERE r.id = ?`,
+    existing.id,
+  )
+  res.json({ ok: true, notified, report: adminReportMeta(updated) })
+}))
+
+router.post('/reports/:id/reject', requireRole('admin'), wrap(async (req, res) => {
+  if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Report not found.' })
+  const existing = await one('SELECT * FROM audit_reports WHERE id = ?', req.params.id)
+  if (!existing) return res.status(404).json({ error: 'Report not found.' })
+  const reason = String(req.body?.reason || '').trim().slice(0, 500)
+  if (!reason) return res.status(400).json({ error: 'Enter a rejection reason.' })
+
+  await run(
+    `UPDATE audit_reports
+        SET approval_status = 'rejected',
+            rejected_at = CURRENT_TIMESTAMP,
+            approved_at = NULL,
+            reviewed_by = ?,
+            rejection_reason = ?,
+            updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?`,
+    req.user.id, reason, existing.id,
+  )
+  await audit(req.user, 'REPORT_REJECTED', 'audit_reports', existing.id, {
+    previous_status: existing.approval_status || 'pending',
+    reason,
+  }, req.ip)
+
+  const updated = await one(
+    `SELECT r.*, rev.full_name AS reviewer_name
+       FROM audit_reports r LEFT JOIN users rev ON rev.id = r.reviewed_by
+      WHERE r.id = ?`,
+    existing.id,
+  )
+  res.json({ ok: true, report: adminReportMeta(updated) })
 }))
 
 async function pdfBundle(reportId) {
@@ -386,6 +515,9 @@ async function recipientFor(reportId) {
 router.post('/reports/:id/send', requireRole('admin'), sendLimit, wrap(async (req, res) => {
   const bundle = await pdfBundle(req.params.id)
   if (!bundle) return res.status(404).json({ error: 'Report not found.' })
+  if ((bundle.report.approval_status || 'pending') !== 'approved') {
+    return res.status(409).json({ error: 'Approve this report before emailing it to the customer.' })
+  }
   const locked = await recipientFor(req.params.id)
   // The request body's email is ignored by design: the recipient comes from the DB.
   const { report, website, user } = locked
@@ -428,6 +560,9 @@ router.post('/email-logs/:id/retry', requireRole('admin'), sendLimit, wrap(async
   if (!reportId) return res.status(400).json({ error: 'Only report emails can be retried from this view.' })
   const bundle = await pdfBundle(reportId)
   if (!bundle) return res.status(404).json({ error: 'Report no longer exists.' })
+  if ((bundle.report.approval_status || 'pending') !== 'approved') {
+    return res.status(409).json({ error: 'Approve this report before emailing it to the customer.' })
+  }
   const locked = await recipientFor(reportId)
   if (!locked) return res.status(404).json({ error: 'Customer record no longer exists.' })
   const mail = reportEmail(locked.report, locked.website, locked.user, baseUrl(req))

@@ -92,6 +92,8 @@ export interface StrategyScores {
   seo: number | null
 }
 
+export type ReportApprovalStatus = 'pending' | 'approved' | 'rejected'
+
 export interface Report {
   id: string
   audit_request_id: string
@@ -100,6 +102,12 @@ export interface Report {
   url: string
   strategy: 'mobile' | 'desktop' | 'both'
   status?: 'running' | 'completed' | 'failed'
+  approval_status?: ReportApprovalStatus
+  approved_at?: string | null
+  rejected_at?: string | null
+  reviewed_by?: string | null
+  reviewer_name?: string | null
+  rejection_reason?: string | null
   mobile_scores?: StrategyScores | null
   desktop_scores?: StrategyScores | null
   mobile_overall?: number | null
@@ -170,6 +178,7 @@ export interface AdminStats {
   failedDeliveries?: number
   audits: { total: number; pending: number; completed: number; failed: number }
   reports: number
+  pendingReports?: number
   avgScore: number | null
   unreadMailFailures: number
   recentCustomers: Array<{ id: string; full_name: string; email: string; company: string | null; created_at: string; email_verified_at: string | null }>
