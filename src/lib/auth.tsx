@@ -5,6 +5,7 @@ import type { User } from './types'
 interface AuthState {
   user: User | null
   loading: boolean
+  emailVerificationRequired: boolean
   refresh: () => Promise<User | null>
   login: (email: string, password: string) => Promise<User>
   adminLogin: (email: string, password: string) => Promise<User>
@@ -18,11 +19,15 @@ const isStaff = (u: User | null) => !!u && ['support', 'admin', 'super_admin'].i
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
+  const [emailVerificationRequired, setEmailVerificationRequired] = useState(false)
 
   const refresh = useCallback(async () => {
     try {
-      const res = await api.get<{ user: User | null }>('/auth/me')
+      const res = await api.get<{ user: User | null; email_verification_required?: boolean }>('/auth/me')
       setUser(res.user)
+      if (typeof res.email_verification_required === 'boolean') {
+        setEmailVerificationRequired(res.email_verification_required)
+      }
       return res.user
     } catch (err) {
       // Only an explicit 401 means signed out. Network or throttling errors must not
@@ -37,7 +42,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => { void refresh() }, [refresh])
 
   const login = async (email: string, password: string) => {
-    const res = await api.post<{ user: User }>('/auth/login', { email, password })
+    const res = await api.post<{ user: User; email_verification_required?: boolean }>('/auth/login', { email, password })
+    if (typeof res.email_verification_required === 'boolean') {
+      setEmailVerificationRequired(res.email_verification_required)
+    }
     setUser(res.user)
     return res.user
   }
@@ -54,8 +62,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const value = useMemo(
-    () => ({ user, loading, refresh, login, adminLogin, logout, setUser }),
-    [user, loading, refresh],
+    () => ({ user, loading, emailVerificationRequired, refresh, login, adminLogin, logout, setUser }),
+    [user, loading, emailVerificationRequired, refresh],
   )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

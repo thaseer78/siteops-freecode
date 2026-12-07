@@ -13,6 +13,7 @@ const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'inspectra-resend-test-'))
 process.env.DB_DRIVER = 'sqlite'
 process.env.DATA_DIR = tmpDir
 process.env.NODE_ENV = 'production'
+process.env.REQUIRE_EMAIL_VERIFICATION = 'true'
 process.env.ADMIN_EMAIL = 'admin-resend-test@example.com'
 process.env.ADMIN_PASSWORD = 'AdminResendTest123!'
 process.env.RESEND_API_KEY = 're_test_mock_key_never_logged'

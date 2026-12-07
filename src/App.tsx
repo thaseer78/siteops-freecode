@@ -53,11 +53,11 @@ function FullPageLoader({ label = 'Loading Inspectra Technologies…' }: { label
 /* Customer routes require a verified, active session. Staff are allowed in so they
    can see exactly what the customer sees, but customer data is still scoped to them. */
 function RequireCustomer({ children }: { children: ReactNode }) {
-  const { user, loading } = useAuth()
+  const { user, loading, emailVerificationRequired } = useAuth()
   const location = useLocation()
   if (loading) return <FullPageLoader />
   if (!user) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname)}`} replace />
-  if (!user.email_verified) return <Navigate to="/verify-email" replace />
+  if (emailVerificationRequired && !user.email_verified) return <Navigate to="/verify-email" replace />
   return <>{children}</>
 }
 

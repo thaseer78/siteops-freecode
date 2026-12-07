@@ -9,7 +9,9 @@ export function RegisterPage() {
   const [form, setForm] = useState({ full_name: '', email: '', company: '', password: '', confirm: '' })
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [done, setDone] = useState<{ email: string; devLink?: string; delivery: string; emailError?: string } | null>(null)
+  const [done, setDone] = useState<{
+    email: string; devLink?: string; delivery: string; emailError?: string; verificationRequired?: boolean
+  } | null>(null)
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }))
 
@@ -20,10 +22,18 @@ export function RegisterPage() {
     if (form.password.length < 10) return setError('Use at least 10 characters with letters and numbers.')
     setBusy(true)
     try {
-      const res = await api.post<{ email: string; email_delivery: string; email_error?: string; dev_verification_url?: string }>('/auth/register', {
+      const res = await api.post<{
+        email: string; email_delivery: string; email_error?: string; dev_verification_url?: string; email_verification_required?: boolean
+      }>('/auth/register', {
         full_name: form.full_name, email: form.email, company: form.company, password: form.password,
       })
-      setDone({ email: res.email, devLink: res.dev_verification_url, delivery: res.email_delivery, emailError: res.email_error })
+      setDone({
+        email: res.email,
+        devLink: res.dev_verification_url,
+        delivery: res.email_delivery,
+        emailError: res.email_error,
+        verificationRequired: res.email_verification_required !== false,
+      })
     } catch (err) {
       setError((err as Error).message)
     } finally {
@@ -32,6 +42,27 @@ export function RegisterPage() {
   }
 
   if (done) {
+    if (!done.verificationRequired) {
+      return (
+        <AuthLayout title="Account ready" subtitle={`Your Inspectra account for ${done.email} is active.`}>
+          <div className="space-y-4">
+            <div className="flex items-start gap-3 rounded-xl border border-primary-200 bg-primary-50 p-4">
+              <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-primary-700" />
+              <div className="text-[13px] leading-relaxed text-primary-900">
+                <p className="font-semibold">Account ready to use</p>
+                <p className="mt-1">
+                  Your account is active and you can sign in immediately to add your website and request an audit.
+                  Your email address is currently marked unverified.
+                </p>
+              </div>
+            </div>
+            <Link to={`/login?email=${encodeURIComponent(done.email)}`} className="btn-primary w-full">
+              Sign in to continue <ArrowRight size={15} />
+            </Link>
+          </div>
+        </AuthLayout>
+      )
+    }
     const failed = done.delivery === 'failed'
     return (
       <AuthLayout
