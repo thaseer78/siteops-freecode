@@ -2,7 +2,7 @@ import express from 'express'
 import { one, run, id, audit } from '../db.mjs'
 import {
   hashPassword, verifyPassword, upgradePassword, passwordProblem, createSession, destroySession,
-  revokeAllSessions, issueToken, consumeToken, limiter, safeJson, bearerToken,
+  revokeAllSessions, issueToken, consumeToken, limiter, safeJson, bearerToken, emailVerificationRequired,
 } from '../auth.mjs'
 import { sendMail, templates, mailConfigured, baseUrl, sandboxNotice } from '../mail.mjs'
 import { notify } from '../notify.mjs'
@@ -59,9 +59,27 @@ router.post('/register', emailLimit, wrap(async (req, res) => {
      VALUES (?,?,?,?,?,?, 'customer', '{"email_updates":true,"in_app_alerts":true}')`,
     userId, mail, hashPassword(password), name, company, company,
   )
+  const user = await one('SELECT * FROM users WHERE id = ?', userId)
+  const requireVerify = emailVerificationRequired()
+  if (!requireVerify) {
+    await notify(user, {
+      type: 'account', title: 'Welcome to Inspectra Technologies',
+      body: 'Your account is active and ready to use. Add your first website to request an audit.',
+      link: '/dashboard/websites',
+    })
+    await audit({ id: userId, email: mail, role: 'customer' }, 'USER_REGISTERED', 'users', userId, { immediate_activation: true }, req.ip)
+    return res.status(201).json({
+      ok: true,
+      message: 'Account created and ready to use. You can sign in right away.',
+      email: mail,
+      user: publicUser(user),
+      email_verified: false,
+      email_verification_required: false,
+      email_delivery: 'skipped',
+    })
+  }
   const token = await issueToken(userId, 'verify', 24)
   const link = `${appOrigin(req)}/verify-email?token=${token}`
-  const user = await one('SELECT * FROM users WHERE id = ?', userId)
   const mailRes = await sendMail({ to: mail, ...templates.verify(name.split(' ')[0], link), userId, sentBy: userId })
   await notify(user, {
     type: 'account', title: 'Welcome to Inspectra Technologies',
@@ -77,6 +95,8 @@ router.post('/register', emailLimit, wrap(async (req, res) => {
         ? 'Account created, but the verification email could not be sent right now. Use Resend Verification to try again.'
         : 'Account created. Email delivery is not configured on this deployment.',
     email: mail,
+    email_verified: false,
+    email_verification_required: true,
     email_delivery: mailRes.ok ? 'accepted' : (mailConfigured() ? 'failed' : 'not_configured'),
     email_error: !mailRes.ok && mailConfigured() ? mailRes.userError : undefined,
     dev_verification_url: devLinkAllowed() ? link : undefined,
@@ -94,14 +114,14 @@ router.post('/login', emailLimit, wrap(async (req, res) => {
   if (user.status !== 'active') {
     return res.status(403).json({ error: 'This account is suspended. Contact inspectratechnologies@gmail.com.' })
   }
-  if (!user.email_verified_at) {
+  if (!user.email_verified_at && (user.role !== 'customer' || emailVerificationRequired())) {
     return res.status(403).json({ error: 'Please verify your email address before signing in.', code: 'email_unverified' })
   }
   await upgradePassword(user.id, password, user.password_hash)
   const token = await createSession(res, user, req)
   await audit(user, 'USER_LOGIN', 'users', user.id, {}, req.ip)
   // session_token is for mobile/API clients only; browsers use the httpOnly cookie.
-  res.json({ user: publicUser(user), session_token: token })
+  res.json({ user: publicUser(user), session_token: token, email_verification_required: emailVerificationRequired() })
 }))
 
 router.post('/admin/login', emailLimit, wrap(async (req, res) => {
@@ -130,7 +150,7 @@ router.post('/logout', wrap(async (req, res) => {
 }))
 
 router.get('/me', (req, res) => {
-  res.json({ user: req.user ? publicUser(req.user) : null })
+  res.json({ user: req.user ? publicUser(req.user) : null, email_verification_required: emailVerificationRequired() })
 })
 
 router.post('/verify-email', wrap(async (req, res) => {

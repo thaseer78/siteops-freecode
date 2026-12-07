@@ -8,6 +8,8 @@ const SESSION_DAYS = 7
 const BCRYPT_ROUNDS = 12 // spec: cost >= 12
 export const isProd = process.env.NODE_ENV === 'production'
 export const COOKIE = 'siteops_session'
+/** Temporary flag while a verified Resend domain is pending. Set REQUIRE_EMAIL_VERIFICATION=true to re-enable strict customer email gating. */
+export const emailVerificationRequired = () => process.env.REQUIRE_EMAIL_VERIFICATION === 'true'
 
 const toDbTs = (d) => (isPostgres ? d.toISOString() : d.toISOString().replace('T', ' ').slice(0, 19))
 
@@ -139,7 +141,9 @@ export async function requireAuth(req, res, next) {
   try {
     const user = await userFromRequest(req)
     if (!user) return res.status(401).json({ error: 'Authentication required.' })
-    if (!user.email_verified_at) return res.status(403).json({ error: 'Email not verified.', code: 'email_unverified' })
+    if (!user.email_verified_at && (user.role !== 'customer' || emailVerificationRequired())) {
+      return res.status(403).json({ error: 'Email not verified.', code: 'email_unverified' })
+    }
     req.user = user
     next()
   } catch (err) {
