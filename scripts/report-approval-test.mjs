@@ -12,6 +12,8 @@ const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'inspectra-approval-test-')
 process.env.DB_DRIVER = 'sqlite'
 process.env.DATA_DIR = tmpDir
 process.env.NODE_ENV = 'production'
+process.env.PORT = '0'
+process.env.API_PORT = '0'
 process.env.ADMIN_EMAIL = 'admin-approval@example.com'
 process.env.ADMIN_PASSWORD = 'AdminApprovalPass123!'
 process.env.RESEND_API_KEY = 're_test_approval_mock_key'
@@ -59,7 +61,12 @@ function makeClient() {
       }
       const ct = res.headers.get('content-type') || ''
       if (ct.includes('application/json')) return { status: res.status, ct, json: await res.json() }
-      return { status: res.status, ct, buf: Buffer.from(await res.arrayBuffer()) }
+      return {
+        status: res.status,
+        ct,
+        disposition: res.headers.get('content-disposition'),
+        buf: Buffer.from(await res.arrayBuffer()),
+      }
     },
   }
 }
@@ -156,7 +163,10 @@ try {
 
     const pdf = await admin.req('GET', `/api/admin/reports/${reportId}/pdf`)
     assert.equal(pdf.status, 200)
+    assert.equal(pdf.ct, 'application/pdf')
+    assert.match(pdf.disposition, /^attachment; filename="Inspectra-Site-A-.*\.pdf"$/)
     assert.equal(pdf.buf.subarray(0, 5).toString(), '%PDF-')
+    assert.equal((await realFetch(`${BASE}/api/admin/reports/${reportId}/pdf`)).status, 401)
   })
 
   await test('customer cannot see or download pending report via any route or guessed ID', async () => {
@@ -237,6 +247,8 @@ try {
 
     const pdf = await custA.req('GET', `/api/reports/${reportId}/pdf`)
     assert.equal(pdf.status, 200)
+    assert.equal(pdf.ct, 'application/pdf')
+    assert.match(pdf.disposition, /^attachment; filename="Inspectra-Site-A-.*\.pdf"$/)
     assert.equal(pdf.buf.subarray(0, 5).toString(), '%PDF-')
 
     // Cross-customer isolation

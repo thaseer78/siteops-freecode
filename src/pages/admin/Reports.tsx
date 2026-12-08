@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { AlertTriangle, CheckCircle2, Clock3, Download, FileText, Mail, RefreshCw, RotateCw, Search, ShieldCheck, XCircle } from 'lucide-react'
 import { api, downloadFile } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
@@ -26,10 +26,14 @@ export function ApprovalStatusPill({ status }: { status?: ReportApprovalStatus }
 }
 
 export function AdminReports() {
+  const [searchParams, setSearchParams] = useSearchParams()
   const [rows, setRows] = useState<AdminReport[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [q, setQ] = useState('')
-  const [filter, setFilter] = useState<'all' | ReportApprovalStatus>('all')
+  const requestedFilter = searchParams.get('approval_status')
+  const [filter, setFilter] = useState<'all' | ReportApprovalStatus>(
+    requestedFilter === 'pending' || requestedFilter === 'approved' || requestedFilter === 'rejected' ? requestedFilter : 'all',
+  )
   const [busy, setBusy] = useState<string | null>(null)
   const { push } = useToast()
 
@@ -40,6 +44,14 @@ export function AdminReports() {
       .catch((e) => setError(e.message))
   }
   useEffect(load, [])
+
+  function changeFilter(next: 'all' | ReportApprovalStatus) {
+    setFilter(next)
+    const params = new URLSearchParams(searchParams)
+    if (next === 'all') params.delete('approval_status')
+    else params.set('approval_status', next)
+    setSearchParams(params, { replace: true })
+  }
 
   async function download(r: AdminReport) {
     setBusy(r.id)
@@ -83,7 +95,7 @@ export function AdminReports() {
           { id: 'pending', label: 'Pending review', count: counts.pending },
           { id: 'approved', label: 'Approved', count: counts.approved },
           { id: 'rejected', label: 'Rejected', count: counts.rejected },
-        ]} value={filter} onChange={setFilter} />
+        ]} value={filter} onChange={changeFilter} />
         <div className="relative w-full sm:max-w-xs">
           <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-500" />
           <input className="input pl-9" placeholder="Filter by website, URL, or customer" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter reports" />

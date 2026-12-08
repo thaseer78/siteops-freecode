@@ -1,4 +1,6 @@
-const BASE = (import.meta.env.VITE_API_URL as string | undefined) || '/api'
+import { resolveApiBase } from './api-base.js'
+
+const BASE = resolveApiBase(import.meta.env.VITE_API_URL, import.meta.env.PROD)
 
 export class ApiRequestError extends Error {
   status: number
