@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
-  AlertTriangle, ArrowLeft, CheckCircle2, Download, ExternalLink, FileText, Lock, Mail, Monitor, RefreshCw,
-  RotateCw, Send, ShieldAlert, ShieldCheck, Smartphone, StickyNote, Wand2, XCircle,
+  ArrowLeft, CheckCircle2, Copy, Download, ExternalLink, FileText, Link2, Lock, Mail, Monitor,
+  RefreshCw, RotateCw, Send, ShieldCheck, Smartphone, StickyNote, Wand2, XCircle,
 } from 'lucide-react'
 import { api, downloadFile } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import type { EmailLog, Finding, Report, StrategyScores } from '../../lib/types'
-import { ErrorState, PageHeader, SkeletonRows, Spinner, useToast } from '../../components/ui'
+import { ErrorState, Modal, PageHeader, SkeletonRows, Spinner, useToast } from '../../components/ui'
 import { categoryLabel, formatDate, prettyHost, scoreTone, severityTone, timeAgo } from '../../lib/format'
 import { ApprovalStatusPill } from './Reports'
 
@@ -19,7 +19,6 @@ interface Payload {
   report: Report & { website_name: string; customer: string; email: string }
   enquiry: Enquiry
   emails: EmailLog[]
-  email: { configured: boolean; sandbox: boolean; sender: string; message: string | null }
 }
 
 const CATS = [
@@ -34,8 +33,10 @@ export default function AdminReportDetail() {
   const [data, setData] = useState<Payload | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const [copyBusy, setCopyBusy] = useState<string | null>(null)
   const [rejectReason, setRejectReason] = useState('')
   const [confirmAction, setConfirmAction] = useState<'approve' | 'reject' | null>(null)
+  const [shareOpen, setShareOpen] = useState(false)
   const canOperate = ['admin', 'super_admin'].includes(user?.role || '')
 
   const load = (quiet = false) => {
@@ -55,7 +56,11 @@ export default function AdminReportDetail() {
   async function download() {
     setBusy('download')
     try {
-      await downloadFile(`/admin/reports/${id}/pdf`, `Inspectra-${(data?.report.website_name || 'report').replace(/[^a-z0-9]+/gi, '-')}.pdf`)
+      const name = (data?.report.website_name || 'report')
+        .replace(/[^a-z0-9]+/gi, '-')
+        .replace(/^-+|-+$/g, '') || 'report'
+      await downloadFile(`/admin/reports/${id}/pdf`, `Inspectra-${name}.pdf`)
+      push({ kind: 'success', title: 'PDF downloaded', body: 'The report PDF is ready to attach to your email.' })
     } catch (e) { push({ kind: 'error', title: 'Download failed', body: (e as Error).message }) } finally { setBusy(null) }
   }
   async function preview() {
@@ -102,13 +107,15 @@ export default function AdminReportDetail() {
     } catch (e) { push({ kind: 'error', title: 'Rejection failed', body: (e as Error).message }) } finally { setBusy(null) }
   }
 
-  async function send() {
-    setBusy('send')
+  async function copyToClipboard(value: string, title: string, action: string) {
+    setCopyBusy(action)
     try {
-      const r = await api.post<{ ok: boolean; message: string; recipient: string }>(`/admin/reports/${id}/send`)
-      push({ kind: r.ok ? 'success' : 'error', title: r.ok ? 'Report sent' : 'Report not sent', body: r.message })
-      load(true)
-    } catch (e) { push({ kind: 'error', title: 'Report not sent', body: (e as Error).message }) } finally { setBusy(null) }
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable in this browser.')
+      await navigator.clipboard.writeText(value)
+      push({ kind: 'success', title, body: 'Copied to clipboard.' })
+    } catch (e) {
+      push({ kind: 'error', title: 'Copy failed', body: (e as Error).message })
+    } finally { setCopyBusy(null) }
   }
   async function retry(logId: string) {
     setBusy(logId)
@@ -122,11 +129,27 @@ export default function AdminReportDetail() {
   if (error) return <><PageHeader title="Report" /><div className="card"><ErrorState message={error} onRetry={() => load()} /></div></>
   if (!data) return <><PageHeader title="Report" subtitle="Loading measurements…" /><div className="card"><SkeletonRows rows={5} /></div></>
 
-  const { report, enquiry, emails, email } = data
+  const { report, enquiry, emails } = data
   const findings = report.findings || []
   const mobile: Partial<StrategyScores> = report.mobile_scores || {}
   const desktop: Partial<StrategyScores> | null = report.desktop_scores || null
   const recs = report.recommendations || []
+  const reportTitle = `Inspectra Technologies Audit Report - ${enquiry.website_name}`
+  const reportLink = new URL(`/dashboard/reports/${report.id}`, window.location.origin).toString()
+  const emailSubject = `Your Inspectra Technologies audit report - ${enquiry.website_name}`
+  const firstName = enquiry.customer.trim().split(/\s+/)[0] || 'there'
+  const emailBody = [
+    `Hi ${firstName},`,
+    '',
+    `Your website audit report for ${enquiry.website_name} is complete and has been reviewed and approved by Inspectra Technologies.`,
+    '',
+    `View your secure report: ${reportLink}`,
+    '',
+    'Regards,',
+    'Inspectra Technologies',
+  ].join('\n')
+  const emailDetails = `To: ${enquiry.email}\nSubject: ${emailSubject}\n\n${emailBody}`
+  const mailto = `mailto:${encodeURIComponent(enquiry.email)}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`
 
   return (
     <div>
@@ -145,26 +168,6 @@ export default function AdminReportDetail() {
           <button className="btn-ghost" onClick={download} disabled={busy === 'download'}><Download size={14} /> Download</button>
           <button className="btn-ghost" onClick={() => preview()} disabled={busy === 'preview'}><FileText size={14} /> Preview</button>
         </>} />
-
-      {email.sandbox && (
-        <div className="mb-4 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
-          <ShieldAlert size={17} className="mt-0.5 shrink-0 text-amber-600" />
-          <div className="text-[12.5px] leading-relaxed text-amber-900">
-            <p className="font-semibold">Resend sandbox sender in use</p>
-            <p className="mt-0.5">{email.message}</p>
-            <p className="mt-1 text-amber-800/80">Sender: <code>{email.sender}</code></p>
-          </div>
-        </div>
-      )}
-      {!email.configured && (
-        <div className="mb-4 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4">
-          <AlertTriangle size={17} className="mt-0.5 shrink-0 text-red-600" />
-          <div className="text-[12.5px] leading-relaxed text-red-800">
-            <p className="font-semibold">Email is not configured</p>
-            <p className="mt-0.5">Set <code>RESEND_API_KEY</code> and <code>RESEND_FROM_EMAIL</code>. Attempts are logged as failed with the reason, never as sent.</p>
-          </div>
-        </div>
-      )}
 
       <div className="grid gap-4 lg:grid-cols-[1.45fr_.55fr]">
         <div className="space-y-4">
@@ -324,25 +327,21 @@ export default function AdminReportDetail() {
             )}
           </div>
 
-          {/* Manual send */}
+          {/* Manual report delivery */}
           <div className="card card-pad">
-            <h2 className="flex items-center gap-2 text-[14px] font-semibold text-ink-900"><Mail size={15} className="text-ink-500" /> Send report by email</h2>
+            <h2 className="flex items-center gap-2 text-[14px] font-semibold text-ink-900"><Mail size={15} className="text-ink-500" /> Share report with customer</h2>
             <p className="mt-1 text-[11.5px] leading-relaxed text-ink-500">
-              Manual send only — audits never email a report automatically.
+              Prepare a message in your own email app. Inspectra will not send it through an email provider.
             </p>
-            <label className="mt-3 block text-[11px] font-semibold uppercase tracking-wider text-ink-500">Recipient (locked to account)</label>
-            <div className="mt-1 flex items-center gap-2 rounded-lg border border-ink-900/10 bg-ink-900/[.03] px-3 py-2">
-              <Lock size={13} className="shrink-0 text-ink-400" />
-              <span className="truncate text-[13px] font-medium text-ink-800">{enquiry.email}</span>
-            </div>
-            <p className="mt-1 text-[11px] text-ink-500">Sourced from the customer record. Not editable here.</p>
-            <button className="btn-primary mt-3 w-full" onClick={send} disabled={!canOperate || report.approval_status !== 'approved' || busy === 'send'}>
-              {busy === 'send' ? <><Spinner size={13} /> Sending…</> : <><Send size={14} /> Send report to customer</>}
-            </button>
-            {report.approval_status !== 'approved' && (
+            {canOperate && report.approval_status === 'approved' ? (
+              <button className="btn-primary mt-3 w-full" onClick={() => setShareOpen(true)}>
+                <Send size={14} /> Send Report
+              </button>
+            ) : report.approval_status !== 'approved' ? (
               <p className="mt-2 text-[11px] text-amber-700">Approve this report before emailing it to the customer.</p>
+            ) : (
+              <p className="mt-2 text-[11px] text-ink-500">Administrator access required to share this report.</p>
             )}
-            {!canOperate && <p className="mt-2 text-[11px] text-ink-500">Administrator access required to send.</p>}
           </div>
 
           {/* Delivery log */}
@@ -383,6 +382,57 @@ export default function AdminReportDetail() {
           </div>
         </div>
       </div>
+      <Modal
+        open={shareOpen && canOperate && report.approval_status === 'approved'}
+        onClose={() => setShareOpen(false)}
+        title="Send Report"
+        description="Review the customer details and choose how to prepare the message."
+      >
+        <div className="space-y-4">
+          <dl className="divide-y divide-ink-900/[.06] rounded-xl border border-line bg-surface2 px-4">
+            <div className="py-3">
+              <dt className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-500">Customer</dt>
+              <dd className="mt-0.5 text-[13px] font-semibold text-ink-900">{enquiry.customer}</dd>
+            </div>
+            <div className="py-3">
+              <dt className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-500">Email address</dt>
+              <dd className="mt-0.5 break-all text-[13px] text-ink-800">{enquiry.email}</dd>
+            </div>
+            <div className="py-3">
+              <dt className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-500">Report</dt>
+              <dd className="mt-0.5 text-[13px] text-ink-800">{reportTitle}</dd>
+            </div>
+          </dl>
+
+          <div className="rounded-xl border border-primary-200 bg-primary-50/60 p-3">
+            <p className="flex items-center gap-1.5 text-[11px] font-semibold text-primary-900">
+              <Lock size={12} /> Secure customer report link
+            </p>
+            <p className="mt-1 break-all text-[11.5px] leading-relaxed text-primary-800">{reportLink}</p>
+            <p className="mt-1 text-[11px] leading-relaxed text-primary-800">
+              The customer must sign in to access this report. No PDF or storage URL is shared.
+            </p>
+          </div>
+
+          <div className="grid gap-2 sm:grid-cols-2">
+            <button className="btn-ghost justify-center" onClick={download} disabled={busy === 'download'}>
+              {busy === 'download' ? <><Spinner size={13} /> Preparing PDF…</> : <><Download size={14} /> Download PDF</>}
+            </button>
+            <button className="btn-ghost justify-center" onClick={() => copyToClipboard(reportLink, 'Report link copied', 'link')} disabled={!!copyBusy}>
+              {copyBusy === 'link' ? <><Spinner size={13} /> Copying…</> : <><Link2 size={14} /> Copy report link</>}
+            </button>
+            <button className="btn-ghost justify-center" onClick={() => copyToClipboard(emailDetails, 'Email details copied', 'details')} disabled={!!copyBusy}>
+              {copyBusy === 'details' ? <><Spinner size={13} /> Copying…</> : <><Copy size={14} /> Copy Email Details</>}
+            </button>
+            <a className="btn-primary justify-center" href={mailto}>
+              <Mail size={14} /> Open email app <ExternalLink size={12} />
+            </a>
+          </div>
+          <p className="text-[11px] leading-relaxed text-ink-500">
+            The email opens as a draft in your default mail application. Review it and attach the downloaded PDF before sending.
+          </p>
+        </div>
+      </Modal>
     </div>
   )
 }

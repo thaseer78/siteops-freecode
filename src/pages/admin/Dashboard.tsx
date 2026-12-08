@@ -141,7 +141,10 @@ export default function AdminDashboard() {
                 <p className="mt-1.5 text-[11.5px] text-ink-500">Last 50 completed reports</p>
                 <div className="mt-4 space-y-2.5 border-t border-line pt-3.5 text-[12.5px]">
                   <div className="flex items-center justify-between"><span className="inline-flex items-center gap-1.5 text-ink-600"><CheckCircle2 size={13} className="text-[#059669]" />Completed</span><span className="font-mono font-semibold tabular-nums text-ink-900">{stats.audits.completed}</span></div>
-                  <div className="flex items-center justify-between"><span className="inline-flex items-center gap-1.5 text-ink-600"><Clock3 size={13} className="text-[#D97706]" />Pending review</span><span className="font-mono font-semibold tabular-nums text-ink-900">{stats.pendingReports ?? 0}</span></div>
+                  <Link to="/admin/reports?approval_status=pending" className="flex items-center justify-between rounded-md text-ink-600 transition hover:text-primary-700">
+                    <span className="inline-flex items-center gap-1.5"><Clock3 size={13} className="text-[#D97706]" />Pending review</span>
+                    <span className="font-mono font-semibold tabular-nums text-ink-900">{stats.pendingReports ?? 0}</span>
+                  </Link>
                   <div className="flex items-center justify-between"><span className="inline-flex items-center gap-1.5 text-ink-600"><Clock3 size={13} className="text-[#D97706]" />In flight</span><span className="font-mono font-semibold tabular-nums text-ink-900">{stats.audits.pending}</span></div>
                   <div className="flex items-center justify-between"><span className="inline-flex items-center gap-1.5 text-ink-600"><XCircle size={13} className="text-[#DC2626]" />Failed</span><span className="font-mono font-semibold tabular-nums text-ink-900">{stats.audits.failed}</span></div>
                   <div className="flex items-center justify-between"><span className="inline-flex items-center gap-1.5 text-ink-600"><Mail size={13} className="text-ink-500" />Email issues</span><span className="font-mono font-semibold tabular-nums text-ink-900">{stats.unreadMailFailures}</span></div>
