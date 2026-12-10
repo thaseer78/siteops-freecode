@@ -13,7 +13,17 @@ export interface User {
   created_at: string
 }
 
-export type AuditStatus = 'pending' | 'in_progress' | 'running' | 'completed' | 'failed' | 'cancelled'
+export type AuditStatus =
+  | 'pending'
+  | 'pending_admin_approval'
+  | 'in_progress'
+  | 'audit_in_progress'
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | 'audit_failed'
+  | 'rejected'
+  | 'cancelled'
 
 export interface Website {
   id: string
@@ -174,6 +184,8 @@ export interface AdminStats {
   customers: number
   websites?: number
   pendingEnquiries?: number
+  pendingAuditApprovals?: number
+  pendingAuditRequests?: AuditRequest[]
   completedAudits?: number
   failedDeliveries?: number
   audits: { total: number; pending: number; completed: number; failed: number }

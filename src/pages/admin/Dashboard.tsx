@@ -6,17 +6,21 @@ import {
 } from 'lucide-react'
 import { api } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
-import type { AdminStats, EmailLog } from '../../lib/types'
-import { ErrorState, SkeletonRows, Stat } from '../../components/ui'
+import type { AdminStats, AuditRequest, EmailLog } from '../../lib/types'
+import { ErrorState, Modal, SkeletonRows, Spinner, Stat, useToast } from '../../components/ui'
 import { formatDate, initials, prettyHost, timeAgo } from '../../lib/format'
 import { AuditStatusPill } from '../customer/Websites'
 
 export default function AdminDashboard() {
   const { user } = useAuth()
+  const { push } = useToast()
   const canOperate = ['admin', 'super_admin'].includes(user?.role || '')
   const [stats, setStats] = useState<AdminStats | null>(null)
   const [emails, setEmails] = useState<EmailLog[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [requestBusy, setRequestBusy] = useState<string | null>(null)
+  const [rejectRequest, setRejectRequest] = useState<AuditRequest | null>(null)
+  const [rejectReason, setRejectReason] = useState('')
 
   const load = () => {
     setError(null)
@@ -24,6 +28,31 @@ export default function AdminDashboard() {
     api.get<{ emails: EmailLog[] }>('/admin/emails').then((r) => setEmails(r.emails)).catch(() => setEmails([]))
   }
   useEffect(load, [])
+
+  async function approveRequest(request: AuditRequest) {
+    setRequestBusy(request.id)
+    try {
+      await api.post(`/admin/audit-requests/${request.id}/approve`)
+      push({ kind: 'success', title: 'Audit request approved', body: 'The audit has started and will appear in Pending Report Review when complete.' })
+      load()
+    } catch (e) {
+      push({ kind: 'error', title: 'Could not approve request', body: (e as Error).message })
+    } finally { setRequestBusy(null) }
+  }
+
+  async function rejectPendingRequest() {
+    if (!rejectRequest || !rejectReason.trim()) return
+    setRequestBusy(rejectRequest.id)
+    try {
+      await api.post(`/admin/audit-requests/${rejectRequest.id}/reject`, { reason: rejectReason.trim() })
+      push({ kind: 'success', title: 'Audit request rejected', body: 'The audit will not be executed.' })
+      setRejectRequest(null)
+      setRejectReason('')
+      load()
+    } catch (e) {
+      push({ kind: 'error', title: 'Could not reject request', body: (e as Error).message })
+    } finally { setRequestBusy(null) }
+  }
 
   if (error) return <ErrorState message={error} onRetry={load} />
 
@@ -66,6 +95,63 @@ export default function AdminDashboard() {
             <Stat label="Reports sent" value={sent == null ? '—' : sent} hint={attempted ? `${attempted} email attempts logged` : 'No email attempts yet'} icon={<Mail size={16} />} accent="mint" />
             <Stat label="Delivery rate" value={deliveryRate == null ? '—' : `${deliveryRate}%`} hint={stats.failedDeliveries ? `${stats.failedDeliveries} failed — needs review` : 'No failed deliveries'} icon={<FileBarChart2 size={16} />} accent={stats.failedDeliveries ? 'amber' : 'ink'} />
           </div>
+
+          <section className="card mt-4 overflow-hidden" aria-labelledby="pending-audit-requests-title">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
+              <div>
+                <h2 id="pending-audit-requests-title" className="font-display text-[15.5px] font-bold text-ink-900">Pending Audit Requests</h2>
+                <p className="mt-0.5 text-[12px] text-ink-500">These audits have not started; an administrator must approve each request.</p>
+              </div>
+              <span className="chip bg-[#FFFBEB] text-[#D97706]">{stats.pendingAuditApprovals ?? 0} pending</span>
+            </div>
+            {(stats.pendingAuditRequests || []).length === 0 ? (
+              <p className="px-5 py-8 text-center text-[13px] text-ink-500">No audit requests are awaiting approval.</p>
+            ) : (
+              <div className="overflow-x-auto scrollbar-thin">
+                <table className="w-full min-w-[980px]">
+                  <thead><tr className="border-b border-line bg-surface2">
+                    <th className="table-head">Website</th>
+                    <th className="table-head">Customer</th>
+                    <th className="table-head">Submitted</th>
+                    <th className="table-head">Request status</th>
+                    <th className="table-head">Audit progress</th>
+                    <th className="table-head text-right">Actions</th>
+                  </tr></thead>
+                  <tbody className="divide-y divide-line">
+                    {(stats.pendingAuditRequests || []).map((request) => (
+                      <tr key={request.id} className="hover:bg-surface2/70">
+                        <td className="table-cell">
+                          <p className="font-medium text-ink-900">{request.website_name}</p>
+                          <a className="block max-w-[280px] break-all font-mono text-[11px] text-primary-700 hover:underline"
+                            href={request.url} target="_blank" rel="noopener noreferrer">{request.url}</a>
+                        </td>
+                        <td className="table-cell">
+                          <p className="text-ink-800">{request.customer}</p>
+                          <p className="text-[11.5px] text-ink-500">{request.email}</p>
+                        </td>
+                        <td className="table-cell whitespace-nowrap font-mono text-[12px] text-ink-500">{formatDate(request.requested_at, true)}</td>
+                        <td className="table-cell"><span className="chip bg-[#FFFBEB] text-[#D97706]">Pending admin approval</span></td>
+                        <td className="table-cell text-ink-500">Not started</td>
+                        <td className="table-cell">
+                          <div className="flex justify-end gap-1.5">
+                            <Link to={`/admin/enquiries/${request.id}`} className="btn-quiet px-2.5 py-1.5 text-[12px]">Review</Link>
+                            {canOperate && <>
+                              <button className="btn-primary px-2.5 py-1.5 text-[12px]" onClick={() => approveRequest(request)}
+                                disabled={!!requestBusy}>
+                                {requestBusy === request.id ? <Spinner size={12} /> : 'Approve'}
+                              </button>
+                              <button className="btn-ghost px-2.5 py-1.5 text-[12px]" onClick={() => { setRejectRequest(request); setRejectReason('') }}
+                                disabled={!!requestBusy}>Reject</button>
+                            </>}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
 
           <div className="mt-4 grid gap-4 lg:grid-cols-[1.6fr_.9fr]">
             {/* Recent audit requests table */}
@@ -197,7 +283,7 @@ export default function AdminDashboard() {
 
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
             {[
-              { to: '/admin/enquiries', icon: ListChecks, t: 'Process the queue', d: canOperate ? 'Run audits, add notes and deliver PDFs.' : 'Review requests and add internal notes.' },
+              { to: '/admin/enquiries', icon: ListChecks, t: 'Process the queue', d: canOperate ? 'Approve requests, track audits, add notes and deliver PDFs.' : 'Review requests and add internal notes.' },
               { to: '/admin/customers', icon: Users, t: 'Support a customer', d: canOperate ? 'Search accounts, review history and manage access.' : 'Search accounts and review audit history.' },
               { to: '/admin/emails', icon: Mail, t: 'Check delivery', d: canOperate ? 'Retry failed report emails with full logs.' : 'Review email delivery outcomes and logs.' },
             ].map((a) => (
@@ -211,6 +297,22 @@ export default function AdminDashboard() {
           </div>
         </>
       )}
+      <Modal
+        open={!!rejectRequest}
+        onClose={() => { setRejectRequest(null); setRejectReason('') }}
+        title="Reject audit request"
+        description={rejectRequest ? `${rejectRequest.website_name} · ${rejectRequest.customer} (${rejectRequest.email})` : undefined}
+        footer={<>
+          <button className="btn-ghost" onClick={() => { setRejectRequest(null); setRejectReason('') }}>Cancel</button>
+          <button className="btn-primary" onClick={rejectPendingRequest} disabled={!rejectReason.trim() || !!requestBusy}>
+            {requestBusy === rejectRequest?.id ? <><Spinner size={13} /> Rejecting…</> : 'Reject request'}
+          </button>
+        </>}
+      >
+        <label className="block text-[12px] font-medium text-ink-700" htmlFor="audit-rejection-reason">Reason (required)</label>
+        <textarea id="audit-rejection-reason" className="input mt-1.5 min-h-24 resize-y" maxLength={500}
+          value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} />
+      </Modal>
       <span className="sr-only"><Globe2 /> <Plus /></span>
     </div>
   )

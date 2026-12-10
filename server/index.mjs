@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { bootstrapAdmin, userFromRequest } from './auth.mjs'
 import { initDb, healthCheckDb, closeDb, dbDriver } from './db.mjs'
 import { router as authRouter } from './routes/auth.mjs'
-import { router as customerRouter } from './routes/customer.mjs'
+import { router as customerRouter, recoverStaleAuditRequests, startAuditRecovery } from './routes/customer.mjs'
 import { router as adminRouter } from './routes/admin.mjs'
 import { mailConfigured, senderEmail, sandboxNotice } from './mail.mjs'
 
@@ -18,6 +18,8 @@ const DIST = path.join(ROOT, 'dist')
 
 await initDb()
 await bootstrapAdmin()
+await recoverStaleAuditRequests()
+startAuditRecovery()
 
 export const app = express()
 app.disable('x-powered-by')

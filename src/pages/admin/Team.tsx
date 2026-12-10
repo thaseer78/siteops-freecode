@@ -9,7 +9,7 @@ interface Staff { id: string; full_name: string; email: string; role: 'customer'
 
 const roleCopy: Record<string, { label: string; body: string }> = {
   support: { label: 'Support staff', body: 'Read customer and audit data, add internal notes. No audit runs or email sends.' },
-  admin: { label: 'Administrator', body: 'Run audits, deliver PDFs, suspend customers, view the activity log.' },
+  admin: { label: 'Administrator', body: 'Approve audit requests, retry failed audits, review reports, suspend customers, and view the activity log.' },
   super_admin: { label: 'Super admin', body: 'Everything, plus promoting staff and full platform control.' },
 }
 

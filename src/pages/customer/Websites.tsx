@@ -42,7 +42,7 @@ export default function WebsitesPage() {
   return (
     <div>
       <PageHeader eyebrow="Websites" title="Your websites"
-        subtitle="Register every site you want Inspectra Technologies to watch. Audits use the public URL only — no code access or DNS changes."
+        subtitle="Register public websites and request audits. Each request is reviewed by our team before measurement begins."
         actions={<button className="btn-primary" onClick={() => setParams({ add: '1' })}><Plus size={15} /> Add website</button>} />
 
       {error && <div className="card"><ErrorState message={error} onRetry={load} /></div>}
@@ -52,7 +52,7 @@ export default function WebsitesPage() {
       {sites && sites.length === 0 && (
         <div className="card">
           <EmptyState icon={<Globe2 size={22} />} title="No websites registered"
-            body="Add the URL your business runs on. We'll request a PageSpeed audit and deliver a branded report."
+            body="Add the public URL your business runs on, then submit an audit request for our team to review."
             action={{ label: 'Add your first website', onClick: () => setParams({ add: '1' }) }} />
         </div>
       )}
@@ -211,24 +211,24 @@ export function AuditModal({ site, onClose, onDone }: { site: Website | null; on
     try {
       const r = await api.post<{ audit_request_id: string; status: AuditStatus }>(`/websites/${site!.id}/audits`, { strategy, note })
       setResult({ status: r.status, id: r.audit_request_id })
-      push({ kind: 'success', title: 'Audit requested', body: 'We’re measuring your site now. This can take up to a minute.' })
+      push({ kind: 'success', title: 'Audit requested', body: 'Your request is waiting for admin approval. The audit has not started yet.' })
       onDone()
     } catch (err) { setError((err as Error).message) } finally { setBusy(false) }
   }
 
   return (
-    <Modal open={!!site} onClose={onClose} title={result ? 'Audit queued' : 'Request an audit'}
+    <Modal open={!!site} onClose={onClose} title={result ? 'Request submitted' : 'Request an audit'}
       description={site ? `${site.name} · ${prettyHost(site.url)}` : ''}
       footer={result
         ? <><button className="btn-ghost" onClick={onClose}>Close</button><Link to="/dashboard/requests" className="btn-primary">View progress</Link></>
-        : <><button className="btn-ghost" onClick={onClose}>Cancel</button><button className="btn-primary" type="submit" form="audit-form" disabled={busy}>{busy ? <><Spinner /> Requesting…</> : <>Run audit <Play size={14} /></>}</button></>}>
+        : <><button className="btn-ghost" onClick={onClose}>Cancel</button><button className="btn-primary" type="submit" form="audit-form" disabled={busy}>{busy ? <><Spinner /> Submitting…</> : <>Submit request <Play size={14} /></>}</button></>}>
       {result ? (
         <div className="space-y-3">
           <div className="flex items-start gap-3 rounded-xl border border-primary-200 bg-primary-50 p-4">
             <Zap size={17} className="mt-0.5 shrink-0 text-primary-700" />
             <div className="text-[13px] leading-relaxed text-primary-900">
-              <p className="font-semibold">Measurement in progress</p>
-              <p className="mt-1">Google PageSpeed Insights is auditing the page. Most runs finish in 20–60 seconds. If the site is unreachable or the API quota is exhausted, the request is marked failed with the provider’s exact message — no scores are invented.</p>
+              <p className="font-semibold">Waiting for admin approval</p>
+              <p className="mt-1">The audit starts only after our team approves this request. You can follow its status from your audit requests.</p>
             </div>
           </div>
           <p className="text-[11.5px] text-ink-500">Request reference: {result.id.slice(0, 8).toUpperCase()}</p>
@@ -268,8 +268,8 @@ export function AuditStatusPill({ status }: { status: AuditStatus | 'in_progress
   const st = statusTone[key] || statusTone.pending
   return (
     <span className={`chip ${st.chip}`}>
-      {key === 'in_progress' && <Loader2 size={11} className="animate-spin" />}
-      {key !== 'in_progress' && <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />}
+      {['in_progress', 'audit_in_progress'].includes(key) && <Loader2 size={11} className="animate-spin" />}
+      {!['in_progress', 'audit_in_progress'].includes(key) && <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />}
       {st.label}
     </span>
   )

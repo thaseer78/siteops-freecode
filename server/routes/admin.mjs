@@ -1,27 +1,57 @@
 import express from 'express'
-import { all, one, run, id, audit, isUuid } from '../db.mjs'
+import { all, one, run, tx, id, audit, isUuid } from '../db.mjs'
 import { requireAuth, requireRole, isStaff, isAdmin, limiter, safeJson } from '../auth.mjs'
 import { sendMail, templates, layout, baseUrl, sandboxNotice, senderEmail, mailConfigured } from '../mail.mjs'
 import { reportFile, reportBundle } from '../pdf.mjs'
 import { notify } from '../notify.mjs'
-import { enqueueAudit, executeAudit, reportShape, requestShape } from './customer.mjs'
+import { reserveApprovedAudit, reportShape, requestShape } from './customer.mjs'
 
 export const router = express.Router()
 router.use(requireAuth)
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next)
 
 const sendLimit = limiter(10, 60_000, (r) => r.user.id)
-const validEnquiryStatus = ['pending', 'in_progress', 'completed', 'failed', 'cancelled']
 const validEnquiryStages = ['new', 'contacted', 'qualified', 'quoted', 'closed', 'spam']
 
 const toStatus = (s) => (s === 'running' ? 'in_progress' : s)
 
+export async function restoreUndispatchedAuditAttempt(requestId, claimId, previous, actor, action, ip) {
+  const restored = await run(
+    `UPDATE audit_requests
+        SET status = ?, started_at = ?, execution_claim_id = ?, completed_at = ?, error = ?,
+            assigned_admin_id = ?, updated_at = CURRENT_TIMESTAMP
+      WHERE id = ? AND status = 'audit_in_progress' AND execution_claim_id = ?`,
+    previous.status, previous.started_at, previous.execution_claim_id || null,
+    previous.completed_at, previous.error, previous.assigned_admin_id || null,
+    requestId, claimId,
+  )
+  if (!restored.changes) return false
+  await audit(actor, action, 'audit_requests', requestId,
+    { previous_status: 'audit_in_progress', status: previous.status }, ip)
+  return true
+}
+
 /* ── overview ──────────────────────────────────────────────────────────── */
 router.get(['/stats', '/overview'], requireRole('support'), wrap(async (req, res) => {
   const customers = Number((await one(`SELECT COUNT(*) AS n FROM users WHERE role = 'customer'`))?.n || 0)
-  const pendingEnquiries = Number((await one(`SELECT COUNT(*) AS n FROM audit_requests WHERE status IN ('pending','in_progress','running')`))?.n || 0)
+  const pendingAuditApprovals = Number((await one(
+    `SELECT COUNT(*) AS n FROM audit_requests WHERE status IN ('pending_admin_approval','pending')`,
+  ))?.n || 0)
+  const pendingAuditRequests = await all(
+    `SELECT a.id, a.status, a.requested_at, a.customer_notes, a.strategy,
+            w.name AS website_name, w.url, u.full_name AS customer, u.email
+       FROM audit_requests a
+       JOIN websites w ON w.id = a.website_id
+       JOIN users u ON u.id = a.user_id
+      WHERE a.status IN ('pending_admin_approval','pending')
+      ORDER BY a.requested_at ASC LIMIT 100`,
+  )
+  const pendingEnquiries = Number((await one(
+    `SELECT COUNT(*) AS n FROM audit_requests
+      WHERE status IN ('pending','pending_admin_approval','in_progress','audit_in_progress','running')`,
+  ))?.n || 0)
   const completed = Number((await one(`SELECT COUNT(*) AS n FROM audit_requests WHERE status = 'completed'`))?.n || 0)
-  const failedCount = Number((await one(`SELECT COUNT(*) AS n FROM audit_requests WHERE status = 'failed'`))?.n || 0)
+  const failedCount = Number((await one(`SELECT COUNT(*) AS n FROM audit_requests WHERE status IN ('failed','audit_failed')`))?.n || 0)
   const failedDeliveries = Number((await one(
     `SELECT COUNT(*) AS n FROM email_delivery_logs WHERE status = 'failed' AND kind = 'report'`,
   ))?.n || 0)
@@ -45,6 +75,8 @@ router.get(['/stats', '/overview'], requireRole('support'), wrap(async (req, res
   res.json({
     customers,
     pendingEnquiries,
+    pendingAuditApprovals,
+    pendingAuditRequests,
     completedAudits: completed,
     failedDeliveries,
     reports,
@@ -174,8 +206,9 @@ async function enquiryRows(req) {
        JOIN users u ON u.id = a.user_id
        LEFT JOIN audit_reports r ON r.audit_request_id = a.id
       ${whereSql}
-      ORDER BY CASE a.status WHEN 'pending' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'running' THEN 1
-                WHEN 'failed' THEN 2 ELSE 3 END, a.requested_at DESC
+      ORDER BY CASE a.status WHEN 'pending_admin_approval' THEN 0 WHEN 'pending' THEN 1
+                WHEN 'audit_in_progress' THEN 2 WHEN 'in_progress' THEN 2 WHEN 'running' THEN 2
+                WHEN 'audit_failed' THEN 3 WHEN 'failed' THEN 3 ELSE 4 END, a.requested_at DESC
       LIMIT 200`,
     ...params,
   )
@@ -196,7 +229,9 @@ async function enquiryDetail(enquiryId) {
       WHERE a.id = ?`, enquiryId,
   )
   if (!row) return null
-  const report = await one('SELECT * FROM audit_reports WHERE audit_request_id = ?', row.id)
+  const report = row.status === 'completed'
+    ? await one('SELECT * FROM audit_reports WHERE audit_request_id = ?', row.id)
+    : null
   const notes = await all(
     `SELECT n.*, u.full_name AS author FROM admin_notes n LEFT JOIN users u ON u.id = n.author_id
       WHERE n.audit_request_id = ? ORDER BY n.created_at DESC`, row.id,
@@ -227,12 +262,7 @@ router.patch(['/enquiries/:id', '/audits/:id/status'], requireRole('admin'), wra
   if (!row) return res.status(404).json({ error: 'Audit enquiry not found.' })
   const patch = {}
   if (req.body?.status !== undefined) {
-    const status = toStatus(req.body.status)
-    if (!validEnquiryStatus.includes(status)) return res.status(400).json({ error: 'Invalid status.' })
-    if (status === 'in_progress' && !['pending', 'in_progress'].includes(toStatus(row.status))) {
-      return res.status(409).json({ error: 'Only a pending enquiry can be moved to in progress.' })
-    }
-    patch.status = row.status === 'running' && status === 'in_progress' ? 'running' : status
+    return res.status(409).json({ error: 'Audit request status changes require the approve, reject, or retry action.' })
   }
   if (req.body?.enquiry_status !== undefined) {
     if (!validEnquiryStages.includes(req.body.enquiry_status)) {
@@ -253,13 +283,9 @@ router.patch(['/enquiries/:id', '/audits/:id/status'], requireRole('admin'), wra
   if (!Object.keys(patch).length) return res.status(400).json({ error: 'Nothing to update.' })
   const sets = Object.keys(patch).map((k) => `${k} = ?`).join(', ')
   await run(`UPDATE audit_requests SET ${sets}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, ...Object.values(patch), row.id)
-  if (patch.status === 'completed') {
-    await run(`UPDATE audit_requests SET completed_at = COALESCE(completed_at, CURRENT_TIMESTAMP) WHERE id = ?`, row.id)
-  }
-  const action = patch.status ? 'ENQUIRY_STATUS_UPDATED'
-    : patch.enquiry_status ? 'ENQUIRY_STAGE_UPDATED' : 'ENQUIRY_UPDATED'
+  const action = patch.enquiry_status ? 'ENQUIRY_STAGE_UPDATED' : 'ENQUIRY_UPDATED'
   await audit(req.user, action, 'audit_requests', row.id,
-    { ...patch, previous_status: toStatus(row.status), previous_enquiry_status: row.enquiry_status }, req.ip)
+    { ...patch, status: toStatus(row.status), previous_enquiry_status: row.enquiry_status }, req.ip)
   res.json(await enquiryDetail(row.id))
 }))
 
@@ -274,25 +300,157 @@ router.post(['/enquiries/:id/notes', '/audits/:id/notes'], requireRole('support'
   res.status(201).json({ ok: true })
 }))
 
-/** Queue an audit run. Works for both /enquiries and /audits paths. */
-async function queueRun(req, res) {
+router.post('/audit-requests/:id/approve', requireRole('admin'), sendLimit, wrap(async (req, res) => {
   if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Audit enquiry not found.' })
-  const row = await one('SELECT * FROM audit_requests WHERE id = ?', req.params.id)
-  if (!row) return res.status(404).json({ error: 'Audit enquiry not found.' })
-  const status = toStatus(row.status)
-  if (status === 'in_progress') return res.status(409).json({ error: 'This audit is already running.' })
-  await run(
-    `UPDATE audit_requests SET status = 'pending', error = NULL, updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`, row.id,
-  )
-  if (req.body?.assigned_admin_id !== undefined || !row.assigned_admin_id) {
-    await run('UPDATE audit_requests SET assigned_admin_id = COALESCE(?, assigned_admin_id) WHERE id = ?', req.user.id, row.id)
+  const claimId = id()
+  const reservation = reserveApprovedAudit(req.params.id, claimId)
+  if (!reservation) return res.status(409).json({ error: 'This audit is already queued for execution.' })
+  let previous
+  let claimed
+  try {
+    claimed = await tx(async () => {
+      previous = await one(
+        `SELECT status, started_at, execution_claim_id, completed_at, error, assigned_admin_id FROM audit_requests
+          WHERE id = ? AND status IN ('pending_admin_approval','pending')`,
+        req.params.id,
+      )
+      if (!previous) return false
+      const result = await run(
+        `UPDATE audit_requests
+            SET status = 'audit_in_progress', started_at = CURRENT_TIMESTAMP, execution_claim_id = ?,
+                completed_at = NULL, error = NULL,
+                assigned_admin_id = COALESCE(assigned_admin_id, ?), updated_at = CURRENT_TIMESTAMP
+          WHERE id = ? AND status = ?`,
+        claimId, req.user.id, req.params.id, previous.status,
+      )
+      if (!result.changes) return false
+      await audit(req.user, 'AUDIT_REQUEST_APPROVED', 'audit_requests', req.params.id,
+        { previous_status: previous.status, status: 'audit_in_progress' }, req.ip)
+      return true
+    })
+  } catch (error) {
+    reservation.release()
+    throw error
   }
-  await audit(req.user, 'AUDIT_QUEUED_BY_ADMIN', 'audit_requests', row.id, {}, req.ip)
-  enqueueAudit(row.id, { ...req.user, ip: req.ip }, baseUrl(req))
-  res.status(202).json({ ok: true, status: 'pending', id: row.id })
-}
-router.post(['/enquiries/:id/run', '/audits/:id/run'], requireRole('admin'), sendLimit, wrap(queueRun))
+  if (!claimed) {
+    reservation.release()
+    const current = await one('SELECT status FROM audit_requests WHERE id = ?', req.params.id)
+    return current
+      ? res.status(409).json({ error: `This request is ${current.status} and cannot be approved.` })
+      : res.status(404).json({ error: 'Audit enquiry not found.' })
+  }
+  try {
+    reservation.dispatch({ ...req.user, ip: req.ip }, baseUrl(req))
+  } catch (error) {
+    reservation.release()
+    await restoreUndispatchedAuditAttempt(
+      req.params.id, claimId, previous, req.user, 'AUDIT_APPROVAL_DISPATCH_FAILED', req.ip,
+    )
+    console.error('[audit] approved request dispatch failed:', error.message)
+    return res.status(503).json({ error: 'The audit could not be dispatched. The request remains available for approval.' })
+  }
+  res.status(202).json({ ok: true, status: 'audit_in_progress', id: req.params.id })
+}))
+
+router.post('/audit-requests/:id/reject', requireRole('admin'), wrap(async (req, res) => {
+  if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Audit enquiry not found.' })
+  const reason = String(req.body?.reason || '').trim().slice(0, 500)
+  if (!reason) return res.status(400).json({ error: 'Enter a rejection reason.' })
+  const rejected = await tx(async () => {
+    const pending = await one(
+      `SELECT status FROM audit_requests WHERE id = ? AND status IN ('pending_admin_approval','pending')`,
+      req.params.id,
+    )
+    if (!pending) return false
+    const result = await run(
+      `UPDATE audit_requests
+          SET status = 'rejected', error = ?, completed_at = NULL, updated_at = CURRENT_TIMESTAMP
+        WHERE id = ? AND status = ?`,
+      reason, req.params.id, pending.status,
+    )
+    if (!result.changes) return false
+    await audit(req.user, 'AUDIT_REQUEST_REJECTED', 'audit_requests', req.params.id,
+      { previous_status: pending.status, status: 'rejected', reason }, req.ip)
+    return true
+  })
+  if (!rejected) {
+    const current = await one('SELECT status FROM audit_requests WHERE id = ?', req.params.id)
+    return current
+      ? res.status(409).json({ error: `This request is ${current.status} and cannot be rejected.` })
+      : res.status(404).json({ error: 'Audit enquiry not found.' })
+  }
+  res.json({ ok: true, status: 'rejected' })
+}))
+
+router.post('/audit-requests/:id/retry', requireRole('admin'), sendLimit, wrap(async (req, res) => {
+  if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Audit enquiry not found.' })
+  const claimId = id()
+  const reservation = reserveApprovedAudit(req.params.id, claimId)
+  if (!reservation) return res.status(409).json({ error: 'This audit is already queued for execution.' })
+  let claimed
+  let failedRequest
+  try {
+    claimed = await tx(async () => {
+      failedRequest = await one(
+        `SELECT status, started_at, execution_claim_id, completed_at, error, assigned_admin_id FROM audit_requests
+          WHERE id = ? AND status IN ('audit_failed','failed')`,
+        req.params.id,
+      )
+      if (!failedRequest) return false
+      const result = await run(
+        `UPDATE audit_requests
+            SET status = 'audit_in_progress', started_at = CURRENT_TIMESTAMP, execution_claim_id = ?,
+                completed_at = NULL, error = NULL, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ? AND status = ?
+            AND NOT EXISTS (
+              SELECT 1 FROM audit_requests active
+               WHERE active.website_id = audit_requests.website_id
+                 AND active.id <> audit_requests.id
+                 AND active.status IN ('pending','pending_admin_approval','in_progress','audit_in_progress','running')
+            )`,
+        claimId, req.params.id, failedRequest.status,
+      )
+      if (!result.changes) return false
+      await audit(req.user, 'AUDIT_RETRY_STARTED', 'audit_requests', req.params.id,
+        { previous_status: failedRequest.status, status: 'audit_in_progress' }, req.ip)
+      return true
+    })
+  } catch (error) {
+    reservation.release()
+    if (error?.constraint === 'idx_audit_requests_one_active_per_website'
+      || /UNIQUE constraint failed: audit_requests\.website_id/.test(error?.message || '')) {
+      return res.status(409).json({ error: 'Another audit for this website is already in progress.' })
+    }
+    throw error
+  }
+  if (!claimed) {
+    reservation.release()
+    const current = await one('SELECT status, website_id FROM audit_requests WHERE id = ?', req.params.id)
+    if (current && ['audit_failed', 'failed'].includes(current.status)) {
+      const active = await one(
+        `SELECT id FROM audit_requests
+          WHERE website_id = ? AND id <> ?
+            AND status IN ('pending','pending_admin_approval','in_progress','audit_in_progress','running')`,
+        current.website_id, req.params.id,
+      )
+      if (active) return res.status(409).json({ error: 'Another audit for this website is already in progress.' })
+    }
+    return current
+      ? res.status(409).json({ error: `This request is ${current.status} and cannot be retried.` })
+      : res.status(404).json({ error: 'Audit enquiry not found.' })
+  }
+  try {
+    reservation.dispatch({ ...req.user, ip: req.ip }, baseUrl(req))
+  } catch (error) {
+    reservation.release()
+    await restoreUndispatchedAuditAttempt(
+      req.params.id, claimId, failedRequest, req.user, 'AUDIT_RETRY_DISPATCH_FAILED', req.ip,
+    )
+    console.error('[audit] retry dispatch failed:', error.message)
+    return res.status(503).json({ error: 'The retry could not be dispatched. The request remains available for retry.' })
+  }
+  res.status(202).json({ ok: true, status: 'audit_in_progress', id: req.params.id })
+}))
 
 /* keep the older admin surface working */
 router.get('/audits', requireRole('support'), wrap(async (req, res) => {

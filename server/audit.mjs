@@ -382,6 +382,14 @@ export async function persistReport(request, actor, dual) {
   const website = await one('SELECT * FROM websites WHERE id = ?', request.website_id)
   const summary = executiveSummary(website?.display_name || website?.name || request.url, mobile, desktop)
   await tx(async () => {
+    if (executionClaimId) {
+      const owner = await run(
+        `UPDATE audit_requests SET execution_claim_id = ?
+          WHERE id = ? AND status = 'audit_in_progress' AND execution_claim_id = ?`,
+        executionClaimId, request.id, executionClaimId,
+      )
+      if (!owner.changes) throw new Error('Audit execution claim is no longer active.')
+    }
     await run(
       `INSERT INTO audit_reports (id, audit_request_id, website_id, user_id, customer_id, status, approval_status, url, strategy,
         mobile_scores, desktop_scores, core_metrics, findings, recommendations, executive_summary,
@@ -397,11 +405,23 @@ export async function persistReport(request, actor, dual) {
       legacyScores.accessibility ?? null, legacyScores.best_practices ?? null, legacyOverall,
       JSON.stringify(mobile?.metrics || {}), mobile?.lighthouseVersion || desktop?.lighthouseVersion || null,
     )
-    await run(
-      `UPDATE audit_requests SET status = 'completed', completed_at = CURRENT_TIMESTAMP, error = NULL,
-         started_at = COALESCE(started_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-      request.id,
-    )
+    if (completeRequest) {
+      const completed = executionClaimId
+        ? await run(
+          `UPDATE audit_requests
+              SET status = 'completed', execution_claim_id = NULL,
+                  completed_at = CURRENT_TIMESTAMP, error = NULL,
+                  started_at = COALESCE(started_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP
+            WHERE id = ? AND status = 'audit_in_progress' AND execution_claim_id = ?`,
+          request.id, executionClaimId,
+        )
+        : await run(
+          `UPDATE audit_requests SET status = 'completed', completed_at = CURRENT_TIMESTAMP, error = NULL,
+             started_at = COALESCE(started_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+          request.id,
+        )
+      if (!completed.changes) throw new Error('The approved audit request is no longer in progress.')
+    }
     await run(
       `INSERT INTO report_history (id, website_id, report_id, customer_id, mobile_overall_avg, desktop_overall_avg)
        VALUES (?,?,?,?,?,?)`,
@@ -416,7 +436,7 @@ export async function pendingAudits(userId) {
   return all(
     `SELECT a.*, w.name AS website_name, w.url FROM audit_requests a
        JOIN websites w ON w.id = a.website_id
-      WHERE a.user_id = ? AND a.status IN ('pending','in_progress')
+      WHERE a.user_id = ? AND a.status IN ('pending','pending_admin_approval','in_progress','audit_in_progress','running')
       ORDER BY a.requested_at DESC LIMIT 20`, userId,
   )
 }
