@@ -139,7 +139,13 @@ CREATE TABLE IF NOT EXISTS public.audit_reports (
   metrics JSONB,
   lighthouse_version TEXT,
   fetched_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  approval_status TEXT NOT NULL DEFAULT 'pending' CHECK (approval_status IN ('pending', 'approved', 'rejected')),
+  approved_at TIMESTAMPTZ,
+  rejected_at TIMESTAMPTZ,
+  reviewed_by UUID REFERENCES public.users(id) ON DELETE SET NULL,
+  rejection_reason TEXT,
+  approval_notified_at TIMESTAMPTZ
 );
 
 -- Report History
@@ -294,6 +300,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_audit_requests_one_active_per_website
 CREATE INDEX IF NOT EXISTS idx_reports_user ON public.audit_reports(user_id, fetched_at DESC);
 CREATE INDEX IF NOT EXISTS idx_reports_website ON public.audit_reports(website_id);
 CREATE INDEX IF NOT EXISTS idx_reports_customer ON public.audit_reports(customer_id);
+CREATE INDEX IF NOT EXISTS idx_audit_reports_approval_status
+  ON public.audit_reports(approval_status, fetched_at DESC);
 CREATE INDEX IF NOT EXISTS idx_report_history_website ON public.report_history(website_id, recorded_at DESC);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON public.notifications(user_id, read_at);
 CREATE INDEX IF NOT EXISTS idx_email_delivery_status ON public.email_delivery_logs(status, created_at DESC);
@@ -529,7 +537,13 @@ CREATE POLICY "audit_requests_delete" ON public.audit_requests
 -- audit_reports policies
 CREATE POLICY "audit_reports_select" ON public.audit_reports
   FOR SELECT TO authenticated
-  USING (auth.uid() = user_id OR auth.uid() = customer_id OR public.is_staff());
+  USING (
+    public.is_staff()
+    OR (
+      (auth.uid() = user_id OR auth.uid() = customer_id)
+      AND approval_status = 'approved'
+    )
+  );
 
 CREATE POLICY "audit_reports_insert" ON public.audit_reports
   FOR INSERT TO authenticated

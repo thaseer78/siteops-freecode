@@ -493,7 +493,9 @@ router.get(['/audit-requests/:id', '/audits/:id'], wrap(async (req, res) => {
       WHERE a.id = ? AND a.customer_id = ?`, req.params.id, req.user.id,
   )
   if (!row) return res.status(404).json({ error: 'Audit request not found.' })
-  const report = await one(`SELECT * FROM audit_reports WHERE audit_request_id = ? AND approval_status = 'approved'`, row.id)
+  const report = row.status === 'completed'
+    ? await one(`SELECT * FROM audit_reports WHERE audit_request_id = ? AND approval_status = 'approved'`, row.id)
+    : null
   res.json({ audit: requestShape(row), request: requestShape(row), report: report ? reportShape(report) : null })
 }))
 
@@ -502,6 +504,7 @@ router.get('/reports', wrap(async (req, res) => {
   const rows = await all(
     `SELECT r.*, w.name AS website_name, w.id AS website_id
        FROM audit_reports r JOIN websites w ON w.id = r.website_id
+       JOIN audit_requests a ON a.id = r.audit_request_id AND a.status = 'completed'
       WHERE r.customer_id = ? AND r.approval_status = 'approved' ORDER BY r.fetched_at DESC LIMIT 100`, req.user.id,
   )
   res.json({ reports: rows.map((r) => ({ ...reportShape(r), website_name: r.website_name })) })
@@ -510,7 +513,8 @@ router.get('/reports', wrap(async (req, res) => {
 router.get('/reports/:id', wrap(async (req, res) => {
   if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Report not found.' })
   const report = await one(
-    `SELECT * FROM audit_reports WHERE id = ? AND customer_id = ? AND approval_status = 'approved'`,
+    `SELECT r.* FROM audit_reports r JOIN audit_requests a ON a.id = r.audit_request_id AND a.status = 'completed'
+      WHERE r.id = ? AND r.customer_id = ? AND r.approval_status = 'approved'`,
     req.params.id, req.user.id,
   )
   if (!report) return res.status(404).json({ error: 'Report not found.' })
@@ -518,6 +522,7 @@ router.get('/reports/:id', wrap(async (req, res) => {
     `SELECT r.id, r.overall, r.mobile_scores, r.desktop_scores, r.fetched_at, r.audited_at,
             h.mobile_overall_avg, h.desktop_overall_avg
        FROM audit_reports r LEFT JOIN report_history h ON h.report_id = r.id
+       JOIN audit_requests a ON a.id = r.audit_request_id AND a.status = 'completed'
       WHERE r.website_id = ? AND r.customer_id = ? AND r.approval_status = 'approved' ORDER BY r.fetched_at ASC LIMIT 30`,
     report.website_id, req.user.id,
   )
@@ -549,7 +554,8 @@ router.get('/reports/:id', wrap(async (req, res) => {
 router.get('/reports/:id/pdf', wrap(async (req, res, next) => {
   if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Report not found.' })
   const report = await one(
-    `SELECT id FROM audit_reports WHERE id = ? AND customer_id = ? AND approval_status = 'approved'`,
+    `SELECT r.id FROM audit_reports r JOIN audit_requests a ON a.id = r.audit_request_id AND a.status = 'completed'
+      WHERE r.id = ? AND r.customer_id = ? AND r.approval_status = 'approved'`,
     req.params.id, req.user.id,
   )
   if (!report) return res.status(404).json({ error: 'Report not found.' })

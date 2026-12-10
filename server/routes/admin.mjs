@@ -56,7 +56,10 @@ router.get(['/stats', '/overview'], requireRole('support'), wrap(async (req, res
     `SELECT COUNT(*) AS n FROM email_delivery_logs WHERE status = 'failed' AND kind = 'report'`,
   ))?.n || 0)
   const reports = Number((await one('SELECT COUNT(*) AS n FROM audit_reports'))?.n || 0)
-  const pendingReports = Number((await one(`SELECT COUNT(*) AS n FROM audit_reports WHERE approval_status = 'pending'`))?.n || 0)
+  const pendingReports = Number((await one(
+    `SELECT COUNT(*) AS n FROM audit_reports r JOIN audit_requests a ON a.id = r.audit_request_id
+      WHERE r.approval_status = 'pending' AND a.status = 'completed'`,
+  ))?.n || 0)
   const scores = await all(`SELECT overall FROM audit_reports WHERE overall IS NOT NULL ORDER BY fetched_at DESC LIMIT 50`)
   const recentEnquiries = (await all(
     `SELECT a.id, a.status, a.strategy, a.requested_at, a.customer_notes, w.name AS website_name, w.url,
@@ -480,10 +483,11 @@ router.get('/reports', requireRole('support'), wrap(async (req, res) => {
     `SELECT r.*, w.name AS website_name, u.full_name AS customer, u.email AS customer_email,
             rev.full_name AS reviewer_name
        FROM audit_reports r
+       JOIN audit_requests a ON a.id = r.audit_request_id AND a.status = 'completed'
        JOIN websites w ON w.id = r.website_id
        JOIN users u ON u.id = r.user_id
        LEFT JOIN users rev ON rev.id = r.reviewed_by
-      ${where}
+      ${where ? `${where} AND a.status = 'completed'` : 'WHERE a.status = \'completed\''}
       ORDER BY CASE r.approval_status WHEN 'pending' THEN 0 WHEN 'rejected' THEN 1 ELSE 2 END, r.fetched_at DESC
       LIMIT 200`,
     ...params,
@@ -499,7 +503,9 @@ router.get('/reports/:id', requireRole('support'), wrap(async (req, res) => {
   if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Report not found.' })
   const report = await one(
     `SELECT r.*, rev.full_name AS reviewer_name
-       FROM audit_reports r LEFT JOIN users rev ON rev.id = r.reviewed_by
+       FROM audit_reports r
+       JOIN audit_requests a ON a.id = r.audit_request_id AND a.status = 'completed'
+       LEFT JOIN users rev ON rev.id = r.reviewed_by
       WHERE r.id = ?`,
     req.params.id,
   )
@@ -517,29 +523,58 @@ router.get('/reports/:id', requireRole('support'), wrap(async (req, res) => {
 
 router.post('/reports/:id/approve', requireRole('admin'), wrap(async (req, res) => {
   if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Report not found.' })
-  const existing = await one('SELECT * FROM audit_reports WHERE id = ?', req.params.id)
+  const existing = await one(
+    `SELECT r.* FROM audit_reports r JOIN audit_requests a ON a.id = r.audit_request_id AND a.status = 'completed'
+      WHERE r.id = ?`, req.params.id,
+  )
   if (!existing) return res.status(404).json({ error: 'Report not found.' })
 
-  await run(
-    `UPDATE audit_reports
-        SET approval_status = 'approved',
-            approved_at = COALESCE(approved_at, CURRENT_TIMESTAMP),
-            rejected_at = NULL,
-            rejection_reason = NULL,
-            reviewed_by = ?,
-            updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?`,
-    req.user.id, existing.id,
-  )
-  await audit(req.user, 'REPORT_APPROVED', 'audit_reports', existing.id, { previous_status: existing.approval_status || 'pending' }, req.ip)
+  const previousStatus = existing.approval_status || 'pending'
+  const expectedStatus = req.body?.expected_status ?? 'pending'
+  if (!['pending', 'approved', 'rejected'].includes(expectedStatus)) {
+    return res.status(400).json({ error: 'Invalid expected report approval status.' })
+  }
+  if (previousStatus === 'approved') {
+    return res.json({ ok: true, notified: false, report: adminReportMeta(existing) })
+  }
+  if (previousStatus !== expectedStatus) {
+    return res.status(409).json({ error: `This report is ${previousStatus}; refresh before approving it.` })
+  }
+  const approval = await tx(async () => {
+    const transitioned = await run(
+      `UPDATE audit_reports
+          SET approval_status = 'approved',
+              approved_at = COALESCE(approved_at, CURRENT_TIMESTAMP),
+              rejected_at = NULL,
+              rejection_reason = NULL,
+              reviewed_by = ?,
+              updated_at = CURRENT_TIMESTAMP
+        WHERE id = ? AND approval_status = ?`,
+      req.user.id, existing.id, expectedStatus,
+    )
+    if (!transitioned.changes) return null
+    await audit(req.user, 'REPORT_APPROVED', 'audit_reports', existing.id,
+      { previous_status: previousStatus }, req.ip)
+    const claimed = await run(
+      `UPDATE audit_reports
+          SET approval_notified_at = CURRENT_TIMESTAMP
+        WHERE id = ? AND approval_status = 'approved' AND approval_notified_at IS NULL`,
+      existing.id,
+    )
+    return { notificationClaimed: !!claimed.changes }
+  })
 
-  // Atomically claim notification right so repeated approvals never duplicate customer alerts/emails.
+  if (!approval) {
+    const current = await one('SELECT * FROM audit_reports WHERE id = ?', existing.id)
+    if (!current) return res.status(404).json({ error: 'Report not found.' })
+    if (current.approval_status !== 'approved') {
+      return res.status(409).json({ error: `This report is ${current.approval_status} and cannot be approved.` })
+    }
+    return res.json({ ok: true, notified: false, report: adminReportMeta(current) })
+  }
+
   let notified = false
-  const claimed = await run(
-    `UPDATE audit_reports SET approval_notified_at = CURRENT_TIMESTAMP WHERE id = ? AND approval_notified_at IS NULL`,
-    existing.id,
-  )
-  if (claimed.changes) {
+  if (approval.notificationClaimed) {
     try {
       const customer = await one('SELECT * FROM users WHERE id = ?', existing.customer_id || existing.user_id)
       const site = await one('SELECT name, display_name FROM websites WHERE id = ?', existing.website_id)
@@ -578,26 +613,51 @@ router.post('/reports/:id/approve', requireRole('admin'), wrap(async (req, res) 
 
 router.post('/reports/:id/reject', requireRole('admin'), wrap(async (req, res) => {
   if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Report not found.' })
-  const existing = await one('SELECT * FROM audit_reports WHERE id = ?', req.params.id)
+  const existing = await one(
+    `SELECT r.* FROM audit_reports r JOIN audit_requests a ON a.id = r.audit_request_id AND a.status = 'completed'
+      WHERE r.id = ?`, req.params.id,
+  )
   if (!existing) return res.status(404).json({ error: 'Report not found.' })
   const reason = String(req.body?.reason || '').trim().slice(0, 500)
   if (!reason) return res.status(400).json({ error: 'Enter a rejection reason.' })
 
-  await run(
-    `UPDATE audit_reports
-        SET approval_status = 'rejected',
-            rejected_at = CURRENT_TIMESTAMP,
-            approved_at = NULL,
-            reviewed_by = ?,
-            rejection_reason = ?,
-            updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?`,
-    req.user.id, reason, existing.id,
-  )
-  await audit(req.user, 'REPORT_REJECTED', 'audit_reports', existing.id, {
-    previous_status: existing.approval_status || 'pending',
-    reason,
-  }, req.ip)
+  const previousStatus = existing.approval_status || 'pending'
+  const expectedStatus = req.body?.expected_status ?? 'pending'
+  if (!['pending', 'approved', 'rejected'].includes(expectedStatus)) {
+    return res.status(400).json({ error: 'Invalid expected report approval status.' })
+  }
+  if (previousStatus === 'rejected') return res.json({ ok: true, report: adminReportMeta(existing) })
+  if (previousStatus !== expectedStatus) {
+    return res.status(409).json({ error: `This report is ${previousStatus}; refresh before rejecting it.` })
+  }
+  const rejected = await tx(async () => {
+    const transitioned = await run(
+      `UPDATE audit_reports
+          SET approval_status = 'rejected',
+              rejected_at = CURRENT_TIMESTAMP,
+              approved_at = NULL,
+              reviewed_by = ?,
+              rejection_reason = ?,
+              updated_at = CURRENT_TIMESTAMP
+        WHERE id = ? AND approval_status = ?`,
+      req.user.id, reason, existing.id, expectedStatus,
+    )
+    if (!transitioned.changes) return false
+    await audit(req.user, 'REPORT_REJECTED', 'audit_reports', existing.id, {
+      previous_status: previousStatus,
+      reason,
+    }, req.ip)
+    return true
+  })
+
+  if (!rejected) {
+    const current = await one('SELECT * FROM audit_reports WHERE id = ?', existing.id)
+    if (!current) return res.status(404).json({ error: 'Report not found.' })
+    if (current.approval_status !== 'rejected') {
+      return res.status(409).json({ error: `This report is ${current.approval_status} and cannot be rejected.` })
+    }
+    return res.json({ ok: true, report: adminReportMeta(current) })
+  }
 
   const updated = await one(
     `SELECT r.*, rev.full_name AS reviewer_name
@@ -610,7 +670,10 @@ router.post('/reports/:id/reject', requireRole('admin'), wrap(async (req, res) =
 
 async function pdfBundle(reportId) {
   if (!isUuid(reportId)) return null
-  const exists = await one('SELECT id FROM audit_reports WHERE id = ?', reportId)
+  const exists = await one(
+    `SELECT r.id FROM audit_reports r JOIN audit_requests a ON a.id = r.audit_request_id AND a.status = 'completed'
+      WHERE r.id = ?`, reportId,
+  )
   if (!exists) return null
   return reportFile(reportId)
 }

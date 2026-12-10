@@ -253,7 +253,7 @@ export default function AdminEnquiryDetail() {
                 <p className="text-[12px] text-ink-500">Mobile {report.mobile_overall ?? '—'} · Desktop {report.desktop_overall ?? '—'}</p>
                 <div className="ml-auto flex gap-1.5">
                   <Link to={`/admin/reports/${report.id}`} className="btn-ghost px-2.5 py-1.5 text-[12px]">Report builder</Link>
-                  {canOperate && (
+                  {canOperate && report.approval_status === 'approved' && (
                     <button className="btn-primary px-2.5 py-1.5 text-[12px]" onClick={emailReport} disabled={busy === 'send'}>
                       {busy === 'send' ? 'Sending…' : <><Mail size={12} /> Send email</>}
                     </button>
