@@ -35,10 +35,14 @@ export const scoreTone = (score: number | null | undefined) => {
 
 export const statusTone: Record<string, { chip: string; label: string; dot: string }> = {
   pending: { chip: 'bg-[#FFFBEB] text-[#D97706] border border-[#FDE68A]', label: 'Pending', dot: 'bg-[#F59E0B]' },
+  pending_admin_approval: { chip: 'bg-[#FFFBEB] text-[#D97706] border border-[#FDE68A]', label: 'Pending admin approval', dot: 'bg-[#F59E0B]' },
   running: { chip: 'bg-[#FFFBEB] text-[#D97706] border border-[#FDE68A]', label: 'Running', dot: 'bg-[#F59E0B] animate-pulse' },
   in_progress: { chip: 'bg-[#FFFBEB] text-[#D97706] border border-[#FDE68A]', label: 'In progress', dot: 'bg-[#F59E0B] animate-pulse' },
+  audit_in_progress: { chip: 'bg-[#FFFBEB] text-[#D97706] border border-[#FDE68A]', label: 'Audit in progress', dot: 'bg-[#F59E0B] animate-pulse' },
   completed: { chip: 'bg-[#ECFDF5] text-[#059669] border border-[#A7F3D0]', label: 'Completed', dot: 'bg-[#10B981]' },
   failed: { chip: 'bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA]', label: 'Failed', dot: 'bg-[#EF4444]' },
+  audit_failed: { chip: 'bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA]', label: 'Audit failed', dot: 'bg-[#EF4444]' },
+  rejected: { chip: 'bg-ink-900/[.06] text-ink-600 border border-ink-900/10', label: 'Rejected', dot: 'bg-ink-400' },
   cancelled: { chip: 'bg-ink-900/[.06] text-ink-600 border border-ink-900/10', label: 'Cancelled', dot: 'bg-ink-400' },
   sent: { chip: 'bg-[#ECFDF5] text-[#059669] border border-[#A7F3D0]', label: 'Sent', dot: 'bg-[#10B981]' },
   not_configured: { chip: 'bg-ink-900/[.06] text-ink-600 border border-ink-900/10', label: 'Not configured', dot: 'bg-ink-400' },

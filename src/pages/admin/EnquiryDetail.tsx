@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
-  AlertTriangle, ArrowLeft, ExternalLink, Mail, Play, Save, ShieldCheck, StickyNote,
+  AlertTriangle, ArrowLeft, Check, ExternalLink, Mail, RefreshCw, Save, ShieldCheck, StickyNote, X,
 } from 'lucide-react'
 import { api } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import type { AuditRequest, Report } from '../../lib/types'
 import {
-  ErrorState, Field, InlineError, PageHeader, SkeletonRows, Spinner, useToast,
+  ErrorState, Field, InlineError, Modal, PageHeader, SkeletonRows, Spinner, useToast,
 } from '../../components/ui'
 import { formatDate, prettyHost, scoreTone, timeAgo } from '../../lib/format'
 import { AuditStatusPill } from '../customer/Websites'
@@ -32,7 +32,6 @@ interface Payload {
   emails: Array<{ id: string; status: string; recipient_email: string; created_at: string; error_message: string | null }>
 }
 
-const STATUSES = ['pending', 'in_progress', 'completed', 'failed', 'cancelled'] as const
 const STAGES = ['new', 'contacted', 'qualified', 'quoted', 'closed', 'spam'] as const
 
 export default function AdminEnquiryDetail() {
@@ -42,20 +41,20 @@ export default function AdminEnquiryDetail() {
   const [data, setData] = useState<Payload | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notes, setNotes] = useState('')
-  const [status, setStatus] = useState<string>('')
   const [stage, setStage] = useState<string>('new')
   const [assignee, setAssignee] = useState<string>('')
   const [staff, setStaff] = useState<Array<{ id: string; full_name: string; role: string }>>([])
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
+  const [rejectOpen, setRejectOpen] = useState(false)
+  const [rejectReason, setRejectReason] = useState('')
   const canOperate = ['admin', 'super_admin'].includes(user?.role || '')
 
   const load = (quiet = false) => {
     if (!quiet) setError(null)
     api.get<Payload>(`/admin/enquiries/${id}`).then((r) => {
       setData(r)
-      setStatus(r.enquiry.status === 'running' ? 'in_progress' : r.enquiry.status)
       setStage(r.enquiry.enquiry_status || 'new')
       setNotes(r.enquiry.internal_admin_notes || '')
       setAssignee(r.enquiry.assigned_admin_id || '')
@@ -67,7 +66,7 @@ export default function AdminEnquiryDetail() {
       .then((r) => setStaff(r.staff)).catch(() => setStaff([]))
   }, [])
   useEffect(() => {
-    if (!data || !['pending', 'in_progress', 'running'].includes(data.enquiry.status)) return
+    if (!data || !['audit_in_progress', 'in_progress', 'running'].includes(data.enquiry.status)) return
     const t = setInterval(() => load(true), 6000)
     return () => clearInterval(t)
   }, [data])
@@ -76,20 +75,43 @@ export default function AdminEnquiryDetail() {
     setFormError(null); setBusy('save')
     try {
       await api.patch(`/admin/enquiries/${id}`, {
-        status, enquiry_status: stage, internal_admin_notes: notes, assigned_admin_id: assignee || null,
+        enquiry_status: stage, internal_admin_notes: notes, assigned_admin_id: assignee || null,
       })
-      push({ kind: 'success', title: 'Enquiry updated', body: 'Status, assignment and internal notes saved.' })
+      push({ kind: 'success', title: 'Enquiry updated', body: 'Stage, assignment and internal notes saved.' })
       load(true)
     } catch (e) { setFormError((e as Error).message) } finally { setBusy(null) }
   }
 
-  async function run() {
-    setBusy('run')
+  async function auditAction(action: 'approve' | 'retry') {
+    setBusy(action)
     try {
-      await api.post(`/admin/enquiries/${id}/run`)
-      push({ kind: 'success', title: 'Audit queued', body: 'Measuring mobile and desktop. This page refreshes automatically.' })
+      await api.post(`/admin/audit-requests/${id}/${action}`)
+      push({
+        kind: 'success',
+        title: action === 'approve' ? 'Audit request approved' : 'Audit retry started',
+        body: action === 'approve'
+          ? 'The audit has started and will appear in Pending Report Review when complete.'
+          : 'The approved audit is being retried.',
+      })
       load(true)
-    } catch (e) { push({ kind: 'error', title: 'Could not run', body: (e as Error).message }) } finally { setBusy(null) }
+    } catch (e) {
+      push({ kind: 'error', title: action === 'approve' ? 'Could not approve request' : 'Could not retry audit', body: (e as Error).message })
+      load(true)
+    } finally { setBusy(null) }
+  }
+
+  async function rejectAuditRequest() {
+    if (!rejectReason.trim()) return
+    setBusy('reject')
+    try {
+      await api.post(`/admin/audit-requests/${id}/reject`, { reason: rejectReason.trim() })
+      push({ kind: 'success', title: 'Audit request rejected', body: 'The audit will not be executed.' })
+      setRejectOpen(false)
+      setRejectReason('')
+      load(true)
+    } catch (e) {
+      push({ kind: 'error', title: 'Could not reject request', body: (e as Error).message })
+    } finally { setBusy(null) }
   }
 
   async function addNote(e: React.FormEvent) {
@@ -119,7 +141,7 @@ export default function AdminEnquiryDetail() {
   if (!data) return <><PageHeader title="Enquiry" subtitle="Loading…" /><div className="card"><SkeletonRows rows={5} /></div></>
 
   const { enquiry, report, notes: noteList, emails } = data
-  const inFlight = ['pending', 'in_progress', 'running'].includes(enquiry.status)
+  const inFlight = ['audit_in_progress', 'in_progress', 'running'].includes(enquiry.status)
 
   return (
     <div>
@@ -131,19 +153,27 @@ export default function AdminEnquiryDetail() {
         subtitle={`${enquiry.url} · ${enquiry.customer} (${enquiry.email}) · requested ${formatDate(enquiry.requested_at, true)}`}
         actions={<>
           {report && <Link to={`/admin/reports/${report.id}`} className="btn-ghost">Open report</Link>}
-          {canOperate && !inFlight && (
-            <button className="btn-accent" onClick={run} disabled={busy === 'run'}>
-              {busy === 'run' ? <><Spinner /> Queuing…</> : <><Play size={14} /> Run live PageSpeed audit</>}
+          {canOperate && ['pending_admin_approval', 'pending'].includes(enquiry.status) && <>
+            <button className="btn-primary" onClick={() => auditAction('approve')} disabled={!!busy}>
+              {busy === 'approve' ? <><Spinner /> Approving…</> : <><Check size={14} /> Approve request</>}
+            </button>
+            <button className="btn-ghost" onClick={() => { setRejectReason(''); setRejectOpen(true) }} disabled={!!busy}>
+              <X size={14} /> Reject request
+            </button>
+          </>}
+          {canOperate && ['audit_failed', 'failed'].includes(enquiry.status) && (
+            <button className="btn-accent" onClick={() => auditAction('retry')} disabled={!!busy}>
+              {busy === 'retry' ? <><Spinner /> Retrying…</> : <><RefreshCw size={14} /> Retry audit</>}
             </button>
           )}
-          {inFlight && <span className="inline-flex items-center gap-1.5 text-[12px] text-ink-500"><Spinner size={13} /> Measurement in progress…</span>}
+          {inFlight && <span className="inline-flex items-center gap-1.5 text-[12px] text-ink-500"><Spinner size={13} /> Audit in progress…</span>}
         </>} />
 
-      {enquiry.error && (
+      {(enquiry.status === 'audit_failed' || enquiry.status === 'failed') && enquiry.error && (
         <div className="mb-4 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4">
           <AlertTriangle size={17} className="mt-0.5 shrink-0 text-red-600" />
           <div className="text-[12.5px] leading-relaxed text-red-800">
-            <p className="font-semibold">Last run failed at the provider</p>
+            <p className="font-semibold">Audit failed</p>
             <p className="mt-0.5 break-words">{enquiry.error}</p>
             <p className="mt-1 text-red-700/80">No scores were produced. Do not report this as a successful audit.</p>
           </div>
@@ -155,16 +185,11 @@ export default function AdminEnquiryDetail() {
           <div className="card">
             <div className="border-b border-ink-900/[.07] px-5 py-4">
               <h2 className="text-[14.5px] font-semibold text-ink-900">Enquiry management</h2>
-              <p className="mt-0.5 text-[12px] text-ink-500">Status, assignment and internal notes. Notes are never sent to the customer.</p>
+              <p className="mt-0.5 text-[12px] text-ink-500">Request status is controlled by approval actions. Stage, assignment and notes are internal.</p>
             </div>
             <div className="space-y-3 px-5 py-4">
               <InlineError message={formError} />
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Status" htmlFor="status">
-                  <select id="status" className="input" value={status} onChange={(e) => setStatus(e.target.value)} disabled={!canOperate}>
-                    {STATUSES.map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
-                  </select>
-                </Field>
                 <Field label="Enquiry stage" htmlFor="enquiry-stage">
                   <select id="enquiry-stage" className="input" value={stage} onChange={(e) => setStage(e.target.value)} disabled={!canOperate}>
                     {STAGES.map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
@@ -228,7 +253,7 @@ export default function AdminEnquiryDetail() {
                 <p className="text-[12px] text-ink-500">Mobile {report.mobile_overall ?? '—'} · Desktop {report.desktop_overall ?? '—'}</p>
                 <div className="ml-auto flex gap-1.5">
                   <Link to={`/admin/reports/${report.id}`} className="btn-ghost px-2.5 py-1.5 text-[12px]">Report builder</Link>
-                  {canOperate && (
+                  {canOperate && report.approval_status === 'approved' && (
                     <button className="btn-primary px-2.5 py-1.5 text-[12px]" onClick={emailReport} disabled={busy === 'send'}>
                       {busy === 'send' ? 'Sending…' : <><Mail size={12} /> Send email</>}
                     </button>
@@ -274,6 +299,20 @@ export default function AdminEnquiryDetail() {
             <p className="mt-1">If the provider fails, the enquiry is marked failed with Google's message. Scores are never invented.</p>
           </div>
         </div>
+        <Modal open={rejectOpen} onClose={() => { setRejectOpen(false); setRejectReason('') }}
+          title="Reject audit request"
+          description={`${enquiry.website_name} · ${enquiry.customer} (${enquiry.email})`}
+          footer={<>
+            <button className="btn-ghost" onClick={() => { setRejectOpen(false); setRejectReason('') }}>Cancel</button>
+            <button className="btn-primary" onClick={rejectAuditRequest} disabled={!rejectReason.trim() || busy === 'reject'}>
+              {busy === 'reject' ? <><Spinner size={13} /> Rejecting…</> : 'Reject request'}
+            </button>
+          </>}
+        >
+          <label className="block text-[12px] font-medium text-ink-700" htmlFor="detail-rejection-reason">Reason (required)</label>
+          <textarea id="detail-rejection-reason" className="input mt-1.5 min-h-24 resize-y" maxLength={500}
+            value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} />
+        </Modal>
       </div>
     </div>
   )

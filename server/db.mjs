@@ -173,7 +173,8 @@ CREATE TABLE IF NOT EXISTS audit_requests (
   website_id TEXT NOT NULL REFERENCES websites(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   customer_id TEXT,
-  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','in_progress','completed','failed','cancelled')),
+  status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending','pending_admin_approval','in_progress','audit_in_progress','running','completed','failed','audit_failed','rejected','cancelled')),
   audit_scope TEXT NOT NULL DEFAULT 'full_site_health',
   priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('low','normal','high')),
   strategy TEXT NOT NULL DEFAULT 'both',
@@ -181,9 +182,11 @@ CREATE TABLE IF NOT EXISTS audit_requests (
   customer_notes TEXT,
   internal_admin_notes TEXT,
   assigned_admin_id TEXT,
+  enquiry_status TEXT NOT NULL DEFAULT 'new' CHECK (enquiry_status IN ('new','contacted','qualified','quoted','closed','spam')),
   error TEXT,
   requested_at TEXT NOT NULL DEFAULT (datetime('now')),
   started_at TEXT,
+  execution_claim_id TEXT,
   completed_at TEXT,
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -361,7 +364,9 @@ CREATE TABLE IF NOT EXISTS audit_rate_limits (
 
   function rebuildAuditRequests() {
     const sql = db.prepare(`SELECT sql FROM sqlite_master WHERE type='table' AND name='audit_requests'`).get()?.sql || ''
-    if (sql.includes("'in_progress'")) return
+    const statuses = ['pending_admin_approval', 'audit_in_progress', 'audit_failed', 'rejected']
+    if (statuses.every((status) => sql.includes(`'${status}'`))) return
+    const sourceColumns = columnsOf('audit_requests')
     db.exec('PRAGMA foreign_keys = OFF')
     db.exec('BEGIN')
     try {
@@ -371,25 +376,50 @@ CREATE TABLE IF NOT EXISTS audit_rate_limits (
           website_id TEXT NOT NULL REFERENCES websites(id) ON DELETE CASCADE,
           user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
           customer_id TEXT,
-          status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','in_progress','completed','failed','cancelled')),
+          status TEXT NOT NULL DEFAULT 'pending'
+            CHECK (status IN ('pending','pending_admin_approval','in_progress','audit_in_progress','running','completed','failed','audit_failed','rejected','cancelled')),
           audit_scope TEXT NOT NULL DEFAULT 'full_site_health',
-          priority TEXT NOT NULL DEFAULT 'normal',
+          priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('low','normal','high')),
           strategy TEXT NOT NULL DEFAULT 'both',
           customer_note TEXT,
           customer_notes TEXT,
           internal_admin_notes TEXT,
           assigned_admin_id TEXT,
+          enquiry_status TEXT NOT NULL DEFAULT 'new' CHECK (enquiry_status IN ('new','contacted','qualified','quoted','closed','spam')),
           error TEXT,
           requested_at TEXT NOT NULL DEFAULT (datetime('now')),
           started_at TEXT,
+          execution_claim_id TEXT,
           completed_at TEXT,
-          updated_at TEXT
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
-        INSERT INTO audit_requests_new (id, website_id, user_id, status, priority, strategy, customer_note, error, requested_at, completed_at)
-        SELECT id, website_id, user_id,
-               CASE status WHEN 'running' THEN 'in_progress' ELSE status END,
-               priority, strategy, customer_note, error, requested_at, completed_at
-          FROM audit_requests;
+      `)
+      const defaults = {
+        id: "''",
+        website_id: "''",
+        user_id: "''",
+        customer_id: 'NULL',
+        status: "'pending'",
+        audit_scope: "'full_site_health'",
+        priority: "'normal'",
+        strategy: "'both'",
+        customer_note: 'NULL',
+        customer_notes: sourceColumns.has('customer_note') ? 'customer_note' : 'NULL',
+        internal_admin_notes: 'NULL',
+        assigned_admin_id: 'NULL',
+        enquiry_status: "'new'",
+        error: 'NULL',
+        requested_at: "datetime('now')",
+        started_at: 'NULL',
+        execution_claim_id: 'NULL',
+        completed_at: 'NULL',
+        updated_at: "datetime('now')",
+      }
+      const columns = Object.keys(defaults)
+      const values = columns.map((column) => sourceColumns.has(column) ? column : defaults[column])
+      db.exec(`INSERT INTO audit_requests_new (${columns.join(', ')})
+               SELECT ${values.join(', ')} FROM audit_requests`)
+      db.exec(`
         DROP TABLE audit_requests;
         ALTER TABLE audit_requests_new RENAME TO audit_requests;
       `)
@@ -480,6 +510,7 @@ CREATE TABLE IF NOT EXISTS audit_rate_limits (
   addColumn('audit_requests', 'internal_admin_notes', 'TEXT')
   addColumn('audit_requests', 'assigned_admin_id', 'TEXT')
   addColumn('audit_requests', 'started_at', 'TEXT')
+  addColumn('audit_requests', 'execution_claim_id', 'TEXT')
   addColumn('audit_requests', 'updated_at', 'TEXT')
   addColumn('audit_reports', 'customer_id', 'TEXT')
   addColumn('audit_reports', 'status', `TEXT NOT NULL DEFAULT 'completed'`)
@@ -540,6 +571,9 @@ CREATE INDEX IF NOT EXISTS idx_audit_requests_status ON audit_requests(status, r
 CREATE INDEX IF NOT EXISTS idx_audit_requests_user ON audit_requests(user_id);
 CREATE INDEX IF NOT EXISTS idx_audit_requests_customer ON audit_requests(customer_id);
 CREATE INDEX IF NOT EXISTS idx_audit_requests_website ON audit_requests(website_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_audit_requests_one_active_per_website
+  ON audit_requests(website_id)
+  WHERE status IN ('pending','pending_admin_approval','in_progress','audit_in_progress','running');
 CREATE INDEX IF NOT EXISTS idx_reports_user ON audit_reports(user_id, fetched_at);
 CREATE INDEX IF NOT EXISTS idx_reports_website ON audit_reports(website_id);
 CREATE INDEX IF NOT EXISTS idx_reports_customer ON audit_reports(customer_id);

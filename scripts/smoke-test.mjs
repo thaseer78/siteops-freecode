@@ -104,23 +104,11 @@ const auditId = r.json?.audit_request_id
 r = await A.req('POST', `/api/websites/${siteId}/audits`, { strategy: 'mobile' })
 ok('duplicate in-flight audit blocked', r.status === 409)
 r = await A.req('GET', '/api/audits')
-ok('audit visible to owner', r.json.audits?.some((a) => a.id))
+ok('audit request visible to owner while awaiting approval', r.json.audits?.some((a) => a.id === auditId && a.status === 'pending_admin_approval'))
 r = await A.req('GET', '/api/notifications')
 ok('audit notification created', r.json.notifications?.length > 0)
 r = await A.req('GET', '/api/dashboard')
 ok('dashboard returns counts', r.status === 200 && typeof r.json.counts.total === 'number')
-
-// Let the background PSI call finish (or fail honestly) before checking state.
-for (let i = 0; i < 30; i++) {
-  const s = await A.req('GET', '/api/audits')
-  const row = s.json.audits.find((a) => a.status === 'completed' || a.status === 'failed')
-  if (row) break
-  await new Promise((res) => setTimeout(res, 2000))
-}
-r = await A.req('GET', '/api/audits')
-const finished = r.json.audits.find((a) => ['completed', 'failed'].includes(a.status))
-ok('audit reached terminal state', !!finished, 'still pending after 60s')
-if (finished?.status === 'failed') results.push(`    ↳ provider error recorded: ${String(finished.error).slice(0, 120)}`)
 
 // ── admin ─────────────────────────────────────────────────────────────────
 r = await AD.req('POST', '/api/auth/admin/login', { email: `a-${rand}@example.com`, password: 'GoodPass1234' })
@@ -136,14 +124,29 @@ if (ADMIN_PASSWORD) {
   ok('admin can open audit detail', r.status === 200)
   r = await AD.req('POST', `/api/admin/audits/${auditId}/notes`, { body: 'Reviewed by ops.' })
   ok('admin can add internal note', r.status === 201)
+  r = await AD.req('POST', `/api/admin/audit-requests/${auditId}/approve`)
+  ok('admin explicitly approves audit request', r.status === 202)
+  for (let i = 0; i < 60; i++) {
+    const state = await A.req('GET', `/api/audits/${auditId}`)
+    if (['completed', 'audit_failed'].includes(state.json?.audit?.status)) break
+    await new Promise((res) => setTimeout(res, 1000))
+  }
+  const state = await A.req('GET', `/api/audits/${auditId}`)
+  const finished = state.json?.audit
+  ok('approved audit reached terminal state', ['completed', 'audit_failed'].includes(finished?.status), finished?.status)
+  if (finished?.status === 'audit_failed') results.push(`    ↳ provider error recorded: ${String(finished.error).slice(0, 120)}`)
   r = await AD.req('GET', '/api/admin/email-logs')
   ok('email log visible with provider status', r.status === 200 && typeof r.json.configured === 'boolean')
-  if (finished?.status === 'completed' && finished.report_id) {
-    r = await AD.req('GET', `/api/admin/reports/${finished.report_id}/pdf`)
+  if (finished?.status === 'completed') {
+    const detail = await AD.req('GET', `/api/admin/audits/${auditId}`)
+    const reportId = detail.json?.raw_report?.id
+    r = await AD.req('GET', `/api/admin/reports/${reportId}/pdf`)
     ok('PDF report generated', r.status === 200 && r.json._buffer.subarray(0, 5).toString() === '%PDF-',
        `${r.status} ${r.json._buffer?.subarray(0, 20)}`)
     const pdf = r.json._buffer
-    r = await AD.req('POST', `/api/admin/reports/${finished.report_id}/send`)
+    r = await AD.req('POST', `/api/admin/reports/${reportId}/approve`)
+    ok('report requires and receives second approval', r.status === 200 && r.json.report.approval_status === 'approved')
+    r = await AD.req('POST', `/api/admin/reports/${reportId}/send`)
     ok('email send reports honest status', r.status === 200 || r.status === 502, JSON.stringify(r.json).slice(0, 140))
     results.push(`    ↳ delivery: ${r.json.status} ${r.json.error || ''}`)
     ok('PDF is a real document', pdf.length > 4000, `size ${pdf.length}`)

@@ -12,7 +12,23 @@
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 
+process.loadEnvFile = undefined
 process.env.DB_DRIVER = 'postgres'
+
+if (process.env.DATABASE_URL) {
+  let url
+  try { url = new URL(process.env.DATABASE_URL) } catch {
+    throw new Error('PostgreSQL auth tests require DATABASE_URL to be a direct local Supabase URL.')
+  }
+  if (!['postgres:', 'postgresql:'].includes(url.protocol)
+    || url.hostname !== '127.0.0.1'
+    || url.port !== '55432'
+    || url.search
+    || url.hash) {
+    throw new Error('Live PostgreSQL auth tests are restricted to 127.0.0.1:55432.')
+  }
+}
+
 const db = await import('../server/db.mjs')
 
 if (!process.env.DATABASE_URL) {

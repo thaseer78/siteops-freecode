@@ -1,5 +1,5 @@
 import express from 'express'
-import { all, one, run, id, audit, isUuid } from '../db.mjs'
+import { all, one, run, tx, id, audit, isPostgres, isUuid } from '../db.mjs'
 import { requireAuth, isAdmin, limiter } from '../auth.mjs'
 import { sendMail, templates, baseUrl } from '../mail.mjs'
 import { notify, notifyStaff } from '../notify.mjs'
@@ -12,6 +12,13 @@ const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).cat
 
 const siteLimit = limiter(20, 60_000, (r) => r.user.id)
 const auditLimit = limiter(6, 60_000, (r) => r.user.id)
+const activeRequestStatuses = "'pending','pending_admin_approval','in_progress','audit_in_progress','running'"
+
+function isActiveRequestConflict(error) {
+  return error?.constraint === 'idx_audit_requests_one_active_per_website'
+    || /UNIQUE constraint failed: audit_requests\.website_id/.test(error?.message || '')
+}
+
 const safe = (v, f) => {
   if (v && typeof v === 'object') return v
   try { return JSON.parse(v) || f } catch { return f }
@@ -111,16 +118,20 @@ router.get(['/dashboard', '/overview'], wrap(async (req, res) => {
   const uid = req.user.id
   const websites = await all(
     `SELECT w.*, 
-            (SELECT overall FROM audit_reports r WHERE r.website_id = w.id AND r.approval_status = 'approved' ORDER BY r.fetched_at DESC LIMIT 1) AS latest_score,
-            (SELECT fetched_at FROM audit_reports r WHERE r.website_id = w.id AND r.approval_status = 'approved' ORDER BY r.fetched_at DESC LIMIT 1) AS latest_at,
+            (SELECT overall FROM audit_reports r
+              JOIN audit_requests a ON a.id = r.audit_request_id AND a.status = 'completed'
+             WHERE r.website_id = w.id AND r.approval_status = 'approved' ORDER BY r.fetched_at DESC LIMIT 1) AS latest_score,
+            (SELECT fetched_at FROM audit_reports r
+              JOIN audit_requests a ON a.id = r.audit_request_id AND a.status = 'completed'
+             WHERE r.website_id = w.id AND r.approval_status = 'approved' ORDER BY r.fetched_at DESC LIMIT 1) AS latest_at,
             (SELECT status FROM audit_requests a WHERE a.website_id = w.id ORDER BY a.requested_at DESC LIMIT 1) AS latest_request_status
        FROM websites w WHERE w.customer_id = ? AND w.status = 'active' ORDER BY w.created_at DESC`, uid,
   )
   const rawCounts = await one(
     `SELECT COUNT(*) AS total,
-            COALESCE(SUM(CASE WHEN status IN ('pending','in_progress','running') THEN 1 ELSE 0 END), 0) AS pending,
+            COALESCE(SUM(CASE WHEN status IN ('pending','pending_admin_approval','in_progress','audit_in_progress','running') THEN 1 ELSE 0 END), 0) AS pending,
             COALESCE(SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END), 0) AS completed,
-            COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) AS failed
+            COALESCE(SUM(CASE WHEN status IN ('failed','audit_failed') THEN 1 ELSE 0 END), 0) AS failed
        FROM audit_requests WHERE customer_id = ?`, uid,
   )
   const counts = {
@@ -134,6 +145,7 @@ router.get(['/dashboard', '/overview'], wrap(async (req, res) => {
             r.mobile_scores, r.desktop_scores, r.fetched_at, r.audited_at, r.audit_request_id,
             r.approval_status, r.approved_at, w.name AS website_name
        FROM audit_reports r JOIN websites w ON w.id = r.website_id
+       JOIN audit_requests a ON a.id = r.audit_request_id AND a.status = 'completed'
       WHERE r.customer_id = ? AND r.approval_status = 'approved' ORDER BY r.fetched_at DESC LIMIT 5`, uid,
   )
   const recent = await all(
@@ -141,7 +153,10 @@ router.get(['/dashboard', '/overview'], wrap(async (req, res) => {
        FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 6`, uid,
   )
   const unread = Number((await one('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL', uid))?.n || 0)
-  const reportCount = Number((await one(`SELECT COUNT(*) AS n FROM audit_reports WHERE customer_id = ? AND approval_status = 'approved'`, uid))?.n || 0)
+  const reportCount = Number((await one(
+    `SELECT COUNT(*) AS n FROM audit_reports r JOIN audit_requests a ON a.id = r.audit_request_id AND a.status = 'completed'
+      WHERE r.customer_id = ? AND r.approval_status = 'approved'`, uid,
+  ))?.n || 0)
   const scored = websites.filter((w) => w.latest_score != null)
   const health = scored.length ? Math.round(scored.reduce((s, w) => s + w.latest_score, 0) / scored.length) : null
 
@@ -158,8 +173,12 @@ router.get(['/dashboard', '/overview'], wrap(async (req, res) => {
 router.get('/websites', wrap(async (req, res) => {
   const rows = await all(
     `SELECT w.*,
-            (SELECT overall FROM audit_reports r WHERE r.website_id = w.id AND r.approval_status = 'approved' ORDER BY r.fetched_at DESC LIMIT 1) AS latest_score,
-            (SELECT fetched_at FROM audit_reports r WHERE r.website_id = w.id AND r.approval_status = 'approved' ORDER BY r.fetched_at DESC LIMIT 1) AS latest_at,
+            (SELECT overall FROM audit_reports r
+              JOIN audit_requests a ON a.id = r.audit_request_id AND a.status = 'completed'
+             WHERE r.website_id = w.id AND r.approval_status = 'approved' ORDER BY r.fetched_at DESC LIMIT 1) AS latest_score,
+            (SELECT fetched_at FROM audit_reports r
+              JOIN audit_requests a ON a.id = r.audit_request_id AND a.status = 'completed'
+             WHERE r.website_id = w.id AND r.approval_status = 'approved' ORDER BY r.fetched_at DESC LIMIT 1) AS latest_at,
             (SELECT status FROM audit_requests a WHERE a.website_id = w.id ORDER BY a.requested_at DESC LIMIT 1) AS latest_request_status,
             (SELECT COUNT(*) FROM audit_requests a WHERE a.website_id = w.id) AS audit_count
        FROM websites w WHERE w.customer_id = ? AND w.status = 'active' ORDER BY w.created_at DESC`, req.user.id,
@@ -216,33 +235,106 @@ router.get(['/audit-requests', '/audits'], wrap(async (req, res) => {
     `SELECT a.*, w.name AS website_name, w.display_name, w.url,
             r.id AS report_id, r.overall
        FROM audit_requests a JOIN websites w ON w.id = a.website_id
-       LEFT JOIN audit_reports r ON r.audit_request_id = a.id AND r.approval_status = 'approved'
+       LEFT JOIN audit_reports r ON r.audit_request_id = a.id AND r.approval_status = 'approved' AND a.status = 'completed'
       WHERE a.customer_id = ? ORDER BY a.requested_at DESC LIMIT 100`, req.user.id,
   )
   res.json({ audits: rows.map(requestShape), requests: rows.map(requestShape) })
 }))
 
-const queue = new Set()
+const queue = new Map()
 
-/** Fire-and-forget audit execution so HTTP requests never hang on PSI. */
-export function enqueueAudit(requestId, actor, base) {
-  if (queue.has(requestId)) return
-  queue.add(requestId)
-  setImmediate(async () => {
-    try { await executeAudit(requestId, actor, base) }
-    catch { /* status + error already persisted */ }
-    finally { queue.delete(requestId) }
-  })
+/** Reserve the in-memory dispatch slot before changing the request status. */
+export function reserveApprovedAudit(requestId, claimId) {
+  if (queue.has(requestId)) return null
+  const reservation = { claimId, dispatched: false }
+  queue.set(requestId, reservation)
+  return {
+    dispatch(actor, base) {
+      if (reservation.dispatched || queue.get(requestId) !== reservation) {
+        throw new Error('The audit dispatch reservation is no longer available.')
+      }
+      setImmediate(async () => {
+        try { await executeApprovedAudit(requestId, claimId, actor, base) }
+        catch (err) { console.error('[audit] approved request execution failed:', err.message) }
+        finally {
+          if (queue.get(requestId) === reservation && reservation.claimId === claimId) {
+            queue.delete(requestId)
+          }
+        }
+      })
+      reservation.dispatched = true
+    },
+    release() {
+      if (reservation.dispatched) return
+      if (queue.get(requestId) === reservation) queue.delete(requestId)
+    },
+  }
 }
 
+export async function recoverStaleAuditRequests() {
+  const inProgress = await all(
+    `SELECT id, started_at, execution_claim_id FROM audit_requests WHERE status = 'audit_in_progress'`,
+  )
+  const cutoff = Date.now() - 5 * 60_000
+  const cutoffValue = new Date(cutoff).toISOString()
+  const dbCutoff = isPostgres ? cutoffValue : cutoffValue.replace('T', ' ').slice(0, 19)
+  for (const request of inProgress) {
+    const started = Date.parse(request.started_at)
+    if (!Number.isFinite(started) || started > cutoff) continue
+    const claimPredicate = request.execution_claim_id === null
+      ? 'execution_claim_id IS NULL'
+      : 'execution_claim_id = ?'
+    const claimParams = request.execution_claim_id === null ? [] : [request.execution_claim_id]
+    const recovered = await tx(async () => {
+      const result = await run(
+        `UPDATE audit_requests
+            SET status = 'audit_failed',
+                execution_claim_id = NULL,
+                error = 'Audit worker stopped before completion. An administrator can retry this request.',
+                completed_at = NULL, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ? AND status = 'audit_in_progress' AND started_at <= ? AND ${claimPredicate}`,
+        request.id, dbCutoff, ...claimParams,
+      )
+      if (!result.changes) return false
+      await audit(
+        { email: 'system', role: 'system' },
+        'AUDIT_WORKER_INTERRUPTED',
+        'audit_requests',
+        request.id,
+        { previous_status: 'audit_in_progress', status: 'audit_failed' },
+      )
+      return true
+    })
+    const reservation = queue.get(request.id)
+    if (recovered && reservation?.claimId === request.execution_claim_id) {
+      queue.delete(request.id)
+    }
+  }
+}
+
+export function startAuditRecovery() {
+  const timer = setInterval(() => {
+    recoverStaleAuditRequests().catch((err) => {
+      console.error('[audit] stale request recovery failed:', err.message)
+    })
+  }, 60_000)
+  timer.unref()
+}
+
+// The partial unique index is the final concurrency guard. Its conflict target
+// mirrors the index predicate so a racing request becomes a normal 409.
 router.post(['/audit-requests', '/websites/:id/audits'], auditLimit, wrap(async (req, res) => {
   let site
+  let urlValidated = false
   if (req.params.id) site = await ownWebsite(req.user.id, req.params.id)
   else if (req.body?.website_id) site = await ownWebsite(req.user.id, req.body.website_id)
   else if (req.body?.url) {
     // Register a website and request an audit in one step.
     const url = normaliseUrl(req.body.url)
     if (!url) return res.status(400).json({ error: 'Enter a valid public website URL, e.g. https://example.com' })
+    try { await assertPublicDns(url) }
+    catch (err) { return res.status(400).json({ error: err.message }) }
+    urlValidated = true
     const wid = id()
     const name = String(req.body?.display_name || hostOf(url)).slice(0, 80)
     await run(`INSERT INTO websites (id, user_id, customer_id, name, display_name, url, normalized_domain, status)
@@ -252,35 +344,44 @@ router.post(['/audit-requests', '/websites/:id/audits'], auditLimit, wrap(async 
   }
   if (!site) return res.status(404).json({ error: 'Website not found. Add the website first or send a url.' })
   const active = await one(
-    `SELECT id FROM audit_requests WHERE website_id = ? AND status IN ('pending','in_progress','running')`, site.id,
+    `SELECT id FROM audit_requests
+      WHERE website_id = ? AND status IN (${activeRequestStatuses})`,
+    site.id,
   )
   if (active) return res.status(409).json({ error: 'An audit for this website is already in progress.' })
 
-  // Reject internal targets before queueing, so a bad URL fails immediately.
-  try { await assertPublicDns(site.url) }
-  catch (err) { return res.status(400).json({ error: err.message }) }
+  if (!urlValidated) {
+    try { await assertPublicDns(site.url) }
+    catch (err) { return res.status(400).json({ error: err.message }) }
+  }
 
   const notes = String(req.body?.customer_notes || req.body?.note || '').slice(0, 1000) || null
   const requestId = id()
-  await run(
+  const inserted = await run(
     `INSERT INTO audit_requests (id, website_id, user_id, customer_id, strategy, audit_scope,
        customer_note, customer_notes, status)
-     VALUES (?,?,?,?, 'both', 'full_site_health', ?, ?, 'pending')`,
+     VALUES (?,?,?,?, 'both', 'full_site_health', ?, ?, 'pending_admin_approval')
+     ON CONFLICT (website_id)
+       WHERE status IN (${activeRequestStatuses})
+     DO NOTHING`,
     requestId, site.id, req.user.id, req.user.id, notes, notes,
   )
+  if (!inserted.changes) {
+    return res.status(409).json({ error: 'An audit for this website is already in progress.' })
+  }
   await audit(req.user, 'AUDIT_REQUESTED', 'audit_requests', requestId, { website: site.url }, req.ip)
   await notify(req.user, {
     type: 'audit', title: 'Audit request received',
-    body: `We're auditing ${hostOf(site.url)} on mobile and desktop. Results appear under Reports once complete.`,
+    body: `Your request for ${hostOf(site.url)} is waiting for admin approval. The audit has not started yet.`,
     link: '/dashboard/requests',
   })
   await notifyStaff({
     type: 'enquiry',
-    title: 'New audit enquiry',
+    title: 'Audit request pending approval',
     body: `${req.user.full_name} requested an audit for ${hostOf(site.url)}`,
     link: `/admin/enquiries/${requestId}`,
   })
-  sendPush(req.user.id, 'Audit request received', `${site.name} is queued for a mobile + desktop audit.`)
+  sendPush(req.user.id, 'Audit request received', `${site.name} is waiting for admin approval. The audit has not started.`)
   const prefs = safe(req.user.notification_prefs, {})
   if (prefs.email_audits !== false) {
     sendMail({
@@ -289,70 +390,100 @@ router.post(['/audit-requests', '/websites/:id/audits'], auditLimit, wrap(async 
       userId: req.user.id, sentBy: req.user.id,
     })
   }
-  enqueueAudit(requestId, req.user, baseUrl(req))
-  res.status(202).json({ audit_request_id: requestId, id: requestId, status: 'pending' })
+  res.status(202).json({ audit_request_id: requestId, id: requestId, status: 'pending_admin_approval' })
 }))
 
-export async function executeAudit(requestId, actor, base) {
+async function executeApprovedAudit(requestId, claimId, actor, base) {
   const request = await one(
     `SELECT a.*, w.url, w.name AS website_name FROM audit_requests a JOIN websites w ON w.id = a.website_id WHERE a.id = ?`,
     requestId,
   )
   if (!request) throw new Error('Audit request not found.')
-  await run(
-    `UPDATE audit_requests SET status = 'in_progress', started_at = CURRENT_TIMESTAMP, error = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-    requestId,
-  )
+  if (request.status !== 'audit_in_progress' || request.execution_claim_id !== claimId) {
+    throw new Error('Audit execution claim is no longer active.')
+  }
+
   try {
-    const dual = await runDualAudit(request.url)
-    const report = await persistReport(request, actor, dual)
-    const websiteName = request.website_name || hostOf(request.url)
-    // Reports start as 'pending' approval; notify staff for review and do not notify the customer yet.
-    await notifyStaff({
-      type: 'report_pending',
-      title: 'Report pending approval',
-      body: `Audit for ${websiteName} (${hostOf(request.url)}) completed and is awaiting admin approval.`,
-      link: `/admin/reports/${report.id}`,
+    let report = await one('SELECT * FROM audit_reports WHERE audit_request_id = ?', requestId)
+    const pdfOnlyRetry = !!report
+    if (!report) {
+      const dual = await runDualAudit(request.url)
+      report = await persistReport(request, actor, dual, {
+        completeRequest: false,
+        executionClaimId: claimId,
+      })
+    }
+    if (!report) throw new Error('The audit report could not be saved.')
+
+    const generated = await reportFile(report.id)
+    if (!generated) throw new Error('The PDF report could not be generated.')
+    const pdfPathUpdated = await run(
+      `UPDATE audit_reports
+          SET pdf_file_path = COALESCE(?, pdf_file_path), updated_at = CURRENT_TIMESTAMP
+        WHERE id = ? AND EXISTS (
+          SELECT 1 FROM audit_requests a
+           WHERE a.id = audit_reports.audit_request_id
+             AND a.status = 'audit_in_progress'
+             AND a.execution_claim_id = ?
+        )`,
+      generated.file, report.id, claimId,
+    )
+    if (!pdfPathUpdated.changes) throw new Error('The approved audit request is no longer in progress.')
+
+    await tx(async () => {
+      const completed = await run(
+        `UPDATE audit_requests
+            SET status = 'completed', execution_claim_id = NULL,
+                completed_at = CURRENT_TIMESTAMP, error = NULL, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ? AND status = 'audit_in_progress' AND execution_claim_id = ?`,
+        requestId, claimId,
+      )
+      if (!completed.changes) throw new Error('The approved audit request is no longer in progress.')
+      await audit(actor, pdfOnlyRetry ? 'AUDIT_PDF_REGENERATED' : 'AUDIT_EXECUTED', 'audit_requests', requestId,
+        { report: report.id, overall: report.overall, approval_status: report.approval_status || 'pending' }, actor?.ip)
     })
-    await audit(actor, 'AUDIT_EXECUTED', 'audit_requests', requestId, { report: report.id, overall: report.overall, approval_status: 'pending' }, actor?.ip)
+
+    const websiteName = request.website_name || hostOf(request.url)
+    try {
+      await notifyStaff({
+        type: 'report_pending',
+        title: 'Report pending approval',
+        body: `Audit for ${websiteName} (${hostOf(request.url)}) completed and is awaiting admin approval.`,
+        link: `/admin/reports/${report.id}`,
+      })
+    } catch (err) {
+      console.error('[audit] report-pending notification failed:', err.message)
+    }
     return report
   } catch (err) {
     const message = String(err.message).slice(0, 700)
-    await run(
-      `UPDATE audit_requests SET status = 'failed', error = ?, completed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-      message, requestId,
+    const failed = await run(
+      `UPDATE audit_requests
+          SET status = 'audit_failed', execution_claim_id = NULL,
+              error = ?, completed_at = NULL, updated_at = CURRENT_TIMESTAMP
+        WHERE id = ? AND status = 'audit_in_progress' AND execution_claim_id = ?`,
+      message, requestId, claimId,
     )
-    await audit(actor, 'AUDIT_FAILED', 'audit_requests', requestId, { error: message.slice(0, 300) })
-    await notifyStaff({
-      type: 'audit_failed',
-      title: 'Audit failed',
-      body: `${hostOf(request.url)} failed: ${message.slice(0, 140)}`,
-      link: `/admin/enquiries/${requestId}`,
-    })
+    if (failed.changes) {
+      try {
+        await audit(actor, 'AUDIT_FAILED', 'audit_requests', requestId, { error: message.slice(0, 300) }, actor?.ip)
+      } catch (logError) {
+        console.error('[audit] failure activity log could not be saved:', logError.message)
+      }
+      try {
+        await notifyStaff({
+          type: 'audit_failed',
+          title: 'Audit failed',
+          body: `${hostOf(request.url)} failed: ${message.slice(0, 140)}`,
+          link: `/admin/enquiries/${requestId}`,
+        })
+      } catch (notifyError) {
+        console.error('[audit] failure notification could not be sent:', notifyError.message)
+      }
+    }
     throw err
   }
 }
-
-router.post(['/audit-requests/:id/run', '/audits/:id/run'], auditLimit, wrap(async (req, res) => {
-  if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Audit request not found.' })
-  const row = await one(
-    'SELECT * FROM audit_requests WHERE id = ? AND customer_id = ?', req.params.id, req.user.id,
-  )
-  if (!row) return res.status(404).json({ error: 'Audit request not found.' })
-  if (!['pending', 'failed', 'cancelled'].includes(row.status)) {
-    return res.status(409).json({ error: `This request is ${requestShape(row).status}.` })
-  }
-  try {
-    const report = await executeAudit(row.id, { ...req.user, ip: req.ip }, baseUrl(req))
-    res.json({
-      ok: true,
-      approval_status: report?.approval_status || 'pending',
-      report: report?.approval_status === 'approved' ? reportShape(report) : null,
-    })
-  } catch (e) {
-    res.status(502).json({ error: e.message })
-  }
-}))
 
 router.get(['/audit-requests/:id', '/audits/:id'], wrap(async (req, res) => {
   if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Audit request not found.' })
@@ -362,7 +493,9 @@ router.get(['/audit-requests/:id', '/audits/:id'], wrap(async (req, res) => {
       WHERE a.id = ? AND a.customer_id = ?`, req.params.id, req.user.id,
   )
   if (!row) return res.status(404).json({ error: 'Audit request not found.' })
-  const report = await one(`SELECT * FROM audit_reports WHERE audit_request_id = ? AND approval_status = 'approved'`, row.id)
+  const report = row.status === 'completed'
+    ? await one(`SELECT * FROM audit_reports WHERE audit_request_id = ? AND approval_status = 'approved'`, row.id)
+    : null
   res.json({ audit: requestShape(row), request: requestShape(row), report: report ? reportShape(report) : null })
 }))
 
@@ -371,6 +504,7 @@ router.get('/reports', wrap(async (req, res) => {
   const rows = await all(
     `SELECT r.*, w.name AS website_name, w.id AS website_id
        FROM audit_reports r JOIN websites w ON w.id = r.website_id
+       JOIN audit_requests a ON a.id = r.audit_request_id AND a.status = 'completed'
       WHERE r.customer_id = ? AND r.approval_status = 'approved' ORDER BY r.fetched_at DESC LIMIT 100`, req.user.id,
   )
   res.json({ reports: rows.map((r) => ({ ...reportShape(r), website_name: r.website_name })) })
@@ -379,7 +513,8 @@ router.get('/reports', wrap(async (req, res) => {
 router.get('/reports/:id', wrap(async (req, res) => {
   if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Report not found.' })
   const report = await one(
-    `SELECT * FROM audit_reports WHERE id = ? AND customer_id = ? AND approval_status = 'approved'`,
+    `SELECT r.* FROM audit_reports r JOIN audit_requests a ON a.id = r.audit_request_id AND a.status = 'completed'
+      WHERE r.id = ? AND r.customer_id = ? AND r.approval_status = 'approved'`,
     req.params.id, req.user.id,
   )
   if (!report) return res.status(404).json({ error: 'Report not found.' })
@@ -387,6 +522,7 @@ router.get('/reports/:id', wrap(async (req, res) => {
     `SELECT r.id, r.overall, r.mobile_scores, r.desktop_scores, r.fetched_at, r.audited_at,
             h.mobile_overall_avg, h.desktop_overall_avg
        FROM audit_reports r LEFT JOIN report_history h ON h.report_id = r.id
+       JOIN audit_requests a ON a.id = r.audit_request_id AND a.status = 'completed'
       WHERE r.website_id = ? AND r.customer_id = ? AND r.approval_status = 'approved' ORDER BY r.fetched_at ASC LIMIT 30`,
     report.website_id, req.user.id,
   )
@@ -418,7 +554,8 @@ router.get('/reports/:id', wrap(async (req, res) => {
 router.get('/reports/:id/pdf', wrap(async (req, res, next) => {
   if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Report not found.' })
   const report = await one(
-    `SELECT id FROM audit_reports WHERE id = ? AND customer_id = ? AND approval_status = 'approved'`,
+    `SELECT r.id FROM audit_reports r JOIN audit_requests a ON a.id = r.audit_request_id AND a.status = 'completed'
+      WHERE r.id = ? AND r.customer_id = ? AND r.approval_status = 'approved'`,
     req.params.id, req.user.id,
   )
   if (!report) return res.status(404).json({ error: 'Report not found.' })

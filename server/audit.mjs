@@ -1,5 +1,7 @@
 import dns from 'node:dns/promises'
+import http from 'node:http'
 import net from 'node:net'
+import https from 'node:https'
 import { all, one, run, tx, id, now } from './db.mjs'
 
 /* ── Google PageSpeed Insights ──────────────────────────────────────────────
@@ -18,27 +20,56 @@ const apiKey = () => process.env.GOOGLE_PAGESPEED_API_KEY || process.env.PAGESPE
    address, which stops hostnames that point at internal infrastructure. */
 const BLOCKED_SUFFIXES = ['.local', '.internal', '.localhost', '.home.arpa', '.lan', '.intranet']
 
+const blockedIpv4 = new net.BlockList()
+for (const [network, prefix] of [
+  ['0.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.0.0.0', 24],
+  ['192.0.2.0', 24],
+  ['192.31.196.0', 24],
+  ['192.52.193.0', 24],
+  ['192.88.99.0', 24],
+  ['192.168.0.0', 16],
+  ['192.175.48.0', 24],
+  ['198.18.0.0', 15],
+  ['198.51.100.0', 24],
+  ['203.0.113.0', 24],
+  ['224.0.0.0', 4],
+  ['240.0.0.0', 4],
+]) blockedIpv4.addSubnet(network, prefix, 'ipv4')
+
+const globalIpv6 = new net.BlockList()
+globalIpv6.addSubnet('2000::', 3, 'ipv6')
+
+const blockedIpv6 = new net.BlockList()
+for (const [network, prefix] of [
+  ['::', 128],
+  ['::1', 128],
+  ['::ffff:0:0', 96],
+  ['64:ff9b::', 96],
+  ['64:ff9b:1::', 48],
+  ['100::', 64],
+  ['2001::', 23],
+  ['2001:db8::', 32],
+  ['2002::', 16],
+  ['3fff::', 20],
+  ['5f00::', 16],
+  ['fc00::', 7],
+  ['fe80::', 10],
+  ['fec0::', 10],
+  ['ff00::', 8],
+]) blockedIpv6.addSubnet(network, prefix, 'ipv6')
+
 export function isPrivateAddress(ip) {
-  if (!net.isIP(ip)) return true
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split('.').map(Number)
-    if (a === 0 || a === 10 || a === 127) return true
-    if (a === 169 && b === 254) return true
-    if (a === 172 && b >= 16 && b <= 31) return true
-    if (a === 192 && b === 168) return true
-    if (a === 100 && b >= 64 && b <= 127) return true // CGNAT
-    if (a === 192 && b === 0) return true // 192.0.0.0/24 + 192.0.2.0/24 docs
-    if (a === 198 && (b === 18 || b === 19)) return true
-    if (a >= 224) return true // multicast, reserved, broadcast
-    return false
-  }
-  const lower = ip.toLowerCase()
-  if (lower === '::1' || lower === '::') return true
-  if (/^f[cd][0-9a-f]{2}:/.test(lower)) return true // fc00::/7 unique local
-  if (lower.startsWith('fe80:')) return true // link local
-  if (lower.startsWith('::ffff:')) return isPrivateAddress(lower.slice(7)) // IPv4-mapped
-  if (lower.startsWith('ff')) return true // multicast
-  return false
+  const address = String(ip).split('%', 1)[0]
+  const family = net.isIP(address)
+  if (family === 4) return blockedIpv4.check(address, 'ipv4')
+  if (family !== 6) return true
+  return !globalIpv6.check(address, 'ipv6') || blockedIpv6.check(address, 'ipv6')
 }
 
 /** Check the URL's literal host. Throws an Error with a user-safe message. */
@@ -48,6 +79,7 @@ export function assertPublicHost(url) {
   if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Only http and https URLs can be audited.')
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '')
   if (!host) throw new Error('Enter a valid website URL, e.g. https://example.com')
+  if (parsed.username || parsed.password) throw new Error('Website URLs cannot contain credentials.')
   if (host === 'localhost' || net.isIP(host)) {
     throw new Error('Private and local network addresses cannot be audited.')
   }
@@ -70,6 +102,53 @@ export async function assertPublicDns(url) {
   const bad = addresses.find((a) => isPrivateAddress(a.address))
   if (bad) throw new Error('This domain resolves to a private network address and cannot be audited.')
   return { host, addresses }
+}
+
+function pinnedLookup(host, addresses) {
+  const expectedHost = host.toLowerCase().replace(/\.$/, '')
+  return (requestedHost, options, callback) => {
+    if (typeof options === 'function') {
+      callback = options
+      options = {}
+    }
+    if (requestedHost.toLowerCase().replace(/\.$/, '') !== expectedHost) {
+      return callback(new Error('Unexpected hostname requested during pinned DNS lookup.'))
+    }
+    const matches = addresses.filter((entry) => !options?.family || entry.family === options.family)
+    if (!matches.length) return callback(new Error('No validated address is available for this connection.'))
+    if (options?.all) return callback(null, matches.map(({ address, family }) => ({ address, family })))
+    return callback(null, matches[0].address, matches[0].family)
+  }
+}
+
+function requestPinnedTarget(target, options, resolved) {
+  const transport = target.protocol === 'https:' ? https : http
+  const headers = { ...options.headers, host: target.host }
+  const requestOptions = {
+    method: options.method,
+    headers,
+    signal: options.signal,
+    agent: false,
+    lookup: pinnedLookup(resolved.host, resolved.addresses),
+    ...(target.protocol === 'https:' ? { servername: target.hostname } : {}),
+  }
+
+  return new Promise((resolve, reject) => {
+    const request = transport.request(target, requestOptions, (response) => {
+      const responseHeaders = new Headers()
+      for (const [name, value] of Object.entries(response.headers)) {
+        if (Array.isArray(value)) {
+          for (const item of value) responseHeaders.append(name, item)
+        } else if (value !== undefined) {
+          responseHeaders.set(name, value)
+        }
+      }
+      response.resume()
+      resolve({ status: response.statusCode || 0, headers: responseHeaders })
+    })
+    request.once('error', reject)
+    request.end()
+  })
 }
 
 export async function runPageSpeed(url, strategy = 'mobile', timeoutMs = 110000) {
@@ -217,16 +296,51 @@ function executiveSummary(websiteName, mobile, desktop) {
   return parts.join(' ')
 }
 
-/** Run real HTTP security header & HTTPS checks against a verified public URL. */
+class UnsafeAuditTargetError extends Error {}
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
+const MAX_PUBLIC_REDIRECTS = 5
+
+async function fetchPublicRedirects(url, options) {
+  let target = new URL(url)
+  for (let redirects = 0; ; redirects++) {
+    let resolved
+    try {
+      assertPublicHost(target.href)
+      resolved = await assertPublicDns(target.href)
+    } catch (err) {
+      throw new UnsafeAuditTargetError(err.message)
+    }
+
+    const response = await requestPinnedTarget(target, options, resolved)
+    const location = response.headers.get('location')
+    if (!REDIRECT_STATUSES.has(response.status) || !location) {
+      return { response, finalUrl: target.href }
+    }
+    if (redirects >= MAX_PUBLIC_REDIRECTS) {
+      throw new UnsafeAuditTargetError('This website redirects too many times to audit safely.')
+    }
+
+    try {
+      target = new URL(location, target)
+      assertPublicHost(target.href)
+    } catch (err) {
+      throw new UnsafeAuditTargetError(err.message)
+    }
+  }
+}
+
+/** Run HTTP security checks without following redirects to unverified targets. */
 export async function runSecurityChecks(url, timeoutMs = 10000) {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), timeoutMs)
   try {
-    let res = await fetch(url, { method: 'HEAD', redirect: 'follow', signal: ctrl.signal })
+    let { response: res, finalUrl } = await fetchPublicRedirects(url, { method: 'HEAD', signal: ctrl.signal })
     if (res.status === 405 || res.status === 501) {
-      res = await fetch(url, { method: 'GET', redirect: 'follow', signal: ctrl.signal })
+      const get = await fetchPublicRedirects(finalUrl, { method: 'GET', signal: ctrl.signal })
+      res = get.response
+      finalUrl = get.finalUrl
     }
-    const finalUrl = res.url || url
     const h = res.headers
     const findings = []
 
@@ -338,7 +452,9 @@ export async function runSecurityChecks(url, timeoutMs = 10000) {
     }
 
     return findings
-  } catch {
+  } catch (err) {
+    if (err instanceof UnsafeAuditTargetError) throw err
+    console.warn('[audit] security checks failed:', err.message)
     return []
   } finally {
     clearTimeout(timer)
@@ -348,14 +464,13 @@ export async function runSecurityChecks(url, timeoutMs = 10000) {
 /** Run both device strategies and return one normalised object for the report. */
 export async function runDualAudit(url) {
   await assertPublicDns(url)
-  const [mob, desk, sec] = await Promise.allSettled([
+  const securityFindings = await runSecurityChecks(url)
+  const [mob, desk] = await Promise.allSettled([
     runPageSpeed(url, 'mobile'),
     runPageSpeed(url, 'desktop'),
-    runSecurityChecks(url),
   ])
   const mobile = mob.status === 'fulfilled' ? normaliseStrategy(mob.value, { url, strategy: 'mobile' }) : null
   const desktop = desk.status === 'fulfilled' ? normaliseStrategy(desk.value, { url, strategy: 'desktop' }) : null
-  const securityFindings = sec.status === 'fulfilled' ? sec.value : []
   const errors = [mob, desk].filter((r) => r.status === 'rejected').map((r) => r.reason?.message)
   if (!mobile && !desktop) throw new Error(errors[0] || 'PageSpeed Insights returned no result for this URL.')
   const findings = [...(mobile?.findings || []), ...(desktop?.findings || []), ...securityFindings]
@@ -372,7 +487,10 @@ export async function runDualAudit(url) {
   }
 }
 
-export async function persistReport(request, actor, dual) {
+export async function persistReport(request, actor, dual, {
+  completeRequest = true,
+  executionClaimId = null,
+} = {}) {
   const { mobile, desktop } = dual
   const reportId = id()
   const legacyScores = mobile?.scores || desktop?.scores || {}
@@ -382,6 +500,14 @@ export async function persistReport(request, actor, dual) {
   const website = await one('SELECT * FROM websites WHERE id = ?', request.website_id)
   const summary = executiveSummary(website?.display_name || website?.name || request.url, mobile, desktop)
   await tx(async () => {
+    if (executionClaimId) {
+      const owner = await run(
+        `UPDATE audit_requests SET execution_claim_id = ?
+          WHERE id = ? AND status = 'audit_in_progress' AND execution_claim_id = ?`,
+        executionClaimId, request.id, executionClaimId,
+      )
+      if (!owner.changes) throw new Error('Audit execution claim is no longer active.')
+    }
     await run(
       `INSERT INTO audit_reports (id, audit_request_id, website_id, user_id, customer_id, status, approval_status, url, strategy,
         mobile_scores, desktop_scores, core_metrics, findings, recommendations, executive_summary,
@@ -397,11 +523,23 @@ export async function persistReport(request, actor, dual) {
       legacyScores.accessibility ?? null, legacyScores.best_practices ?? null, legacyOverall,
       JSON.stringify(mobile?.metrics || {}), mobile?.lighthouseVersion || desktop?.lighthouseVersion || null,
     )
-    await run(
-      `UPDATE audit_requests SET status = 'completed', completed_at = CURRENT_TIMESTAMP, error = NULL,
-         started_at = COALESCE(started_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-      request.id,
-    )
+    if (completeRequest) {
+      const completed = executionClaimId
+        ? await run(
+          `UPDATE audit_requests
+              SET status = 'completed', execution_claim_id = NULL,
+                  completed_at = CURRENT_TIMESTAMP, error = NULL,
+                  started_at = COALESCE(started_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP
+            WHERE id = ? AND status = 'audit_in_progress' AND execution_claim_id = ?`,
+          request.id, executionClaimId,
+        )
+        : await run(
+          `UPDATE audit_requests SET status = 'completed', completed_at = CURRENT_TIMESTAMP, error = NULL,
+             started_at = COALESCE(started_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+          request.id,
+        )
+      if (!completed.changes) throw new Error('The approved audit request is no longer in progress.')
+    }
     await run(
       `INSERT INTO report_history (id, website_id, report_id, customer_id, mobile_overall_avg, desktop_overall_avg)
        VALUES (?,?,?,?,?,?)`,
@@ -416,7 +554,7 @@ export async function pendingAudits(userId) {
   return all(
     `SELECT a.*, w.name AS website_name, w.url FROM audit_requests a
        JOIN websites w ON w.id = a.website_id
-      WHERE a.user_id = ? AND a.status IN ('pending','in_progress')
+      WHERE a.user_id = ? AND a.status IN ('pending','pending_admin_approval','in_progress','audit_in_progress','running')
       ORDER BY a.requested_at DESC LIMIT 20`, userId,
   )
 }

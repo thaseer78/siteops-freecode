@@ -73,7 +73,7 @@ const reqId = r.json?.audit_request_id
 
 r = await req(A, 'GET', `/api/v1/audit-requests/${reqId}`)
 ok('request detail exposes customer_notes', r.json?.request?.customer_notes === 'We sell online.')
-ok('request status uses in_progress vocabulary', r.json?.request?.status !== 'running')
+ok('request waits for explicit admin approval', r.json?.request?.status === 'pending_admin_approval')
 
 // admin: notes must never reach the customer
 const admin = jar()
@@ -86,7 +86,7 @@ const adminOk = r.status === 200
 
 if (adminOk) {
   r = await req(admin, 'PATCH', `/api/v1/admin/enquiries/${reqId}`, {
-    status: 'in_progress', internal_admin_notes: 'SECRET-INTERNAL-NOTE-DO-NOT-LEAK',
+    internal_admin_notes: 'SECRET-INTERNAL-NOTE-DO-NOT-LEAK',
   })
   ok('admin can update enquiry + internal notes', r.status === 200 && r.json?.enquiry?.internal_admin_notes?.includes('SECRET'), JSON.stringify(r.json))
 
@@ -99,12 +99,14 @@ if (adminOk) {
   ok('dashboard omits internal_admin_notes', !JSON.stringify(r.json).includes('SECRET'))
 
   r = await req(admin, 'GET', '/api/v1/admin/logs')
-  ok('activity log records ENQUIRY_STATUS_UPDATED', r.status === 200 && r.json.activity.some((a) => a.action === 'ENQUIRY_STATUS_UPDATED'))
+  ok('activity log records AUDIT_REQUESTED', r.status === 200 && r.json.activity.some((a) => a.action === 'AUDIT_REQUESTED'))
   r = await req(admin, 'GET', '/api/v1/admin/emails')
   ok('admin email list reports sandbox sender', r.status === 200 && typeof r.json?.sandbox === 'boolean' && 'sender' in r.json)
 
   r = await req(admin, 'GET', '/api/v1/admin/stats')
   ok('admin overview exposes KPI fields', r.status === 200 && 'pendingEnquiries' in r.json && 'failedDeliveries' in r.json && 'email' in r.json)
+  r = await req(admin, 'POST', `/api/v1/admin/audit-requests/${reqId}/approve`)
+  ok('admin explicitly approves audit request', r.status === 202)
 }
 
 // customer must be rejected from every admin surface
@@ -118,12 +120,12 @@ ok('customer cannot use admin login', r.status === 403)
 // audit runs must fail honestly (no key) and never auto-email a report
 for (let i = 0; i < 15; i++) {
   r = await req(A, 'GET', `/api/v1/audit-requests/${reqId}`)
-  if (['completed', 'failed'].includes(r.json?.request?.status)) break
+  if (['completed', 'audit_failed'].includes(r.json?.request?.status)) break
   await new Promise((res) => setTimeout(res, 1000))
 }
 r = await req(A, 'GET', `/api/v1/audit-requests/${reqId}`)
-ok('audit reached a terminal status', ['completed', 'failed'].includes(r.json?.request?.status), r.json?.request?.status)
-if (r.json?.request?.status === 'failed') {
+ok('approved audit reached a terminal status', ['completed', 'audit_failed'].includes(r.json?.request?.status), r.json?.request?.status)
+if (r.json?.request?.status === 'audit_failed') {
   ok('failure carries the provider message', /quota|PageSpeed/i.test(r.json.request.error || ''), r.json.request.error)
 }
 r = await req(A, 'GET', '/api/v1/reports')

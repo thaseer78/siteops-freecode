@@ -84,7 +84,18 @@ CREATE TABLE IF NOT EXISTS public.audit_requests (
   website_id UUID NOT NULL REFERENCES public.websites(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   customer_id UUID REFERENCES public.users(id) ON DELETE CASCADE,
-  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'in_progress', 'completed', 'failed', 'cancelled')),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN (
+    'pending',
+    'pending_admin_approval',
+    'in_progress',
+    'audit_in_progress',
+    'running',
+    'completed',
+    'failed',
+    'audit_failed',
+    'rejected',
+    'cancelled'
+  )),
   enquiry_status TEXT NOT NULL DEFAULT 'new' CHECK (enquiry_status IN ('new', 'contacted', 'qualified', 'quoted', 'closed', 'spam')),
   audit_scope TEXT NOT NULL DEFAULT 'full_site_health',
   priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('low', 'normal', 'high')),
@@ -96,6 +107,7 @@ CREATE TABLE IF NOT EXISTS public.audit_requests (
   error TEXT,
   requested_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   started_at TIMESTAMPTZ,
+  execution_claim_id UUID,
   completed_at TIMESTAMPTZ,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -127,7 +139,13 @@ CREATE TABLE IF NOT EXISTS public.audit_reports (
   metrics JSONB,
   lighthouse_version TEXT,
   fetched_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  approval_status TEXT NOT NULL DEFAULT 'pending' CHECK (approval_status IN ('pending', 'approved', 'rejected')),
+  approved_at TIMESTAMPTZ,
+  rejected_at TIMESTAMPTZ,
+  reviewed_by UUID REFERENCES public.users(id) ON DELETE SET NULL,
+  rejection_reason TEXT,
+  approval_notified_at TIMESTAMPTZ
 );
 
 -- Report History
@@ -273,9 +291,17 @@ CREATE INDEX IF NOT EXISTS idx_audit_requests_enquiry_status ON public.audit_req
 CREATE INDEX IF NOT EXISTS idx_audit_requests_user ON public.audit_requests(user_id);
 CREATE INDEX IF NOT EXISTS idx_audit_requests_customer ON public.audit_requests(customer_id);
 CREATE INDEX IF NOT EXISTS idx_audit_requests_website ON public.audit_requests(website_id);
+CREATE INDEX IF NOT EXISTS idx_audit_requests_pending_admin_approval
+  ON public.audit_requests(requested_at)
+  WHERE status = 'pending_admin_approval';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_audit_requests_one_active_per_website
+  ON public.audit_requests(website_id)
+  WHERE status IN ('pending', 'pending_admin_approval', 'in_progress', 'audit_in_progress', 'running');
 CREATE INDEX IF NOT EXISTS idx_reports_user ON public.audit_reports(user_id, fetched_at DESC);
 CREATE INDEX IF NOT EXISTS idx_reports_website ON public.audit_reports(website_id);
 CREATE INDEX IF NOT EXISTS idx_reports_customer ON public.audit_reports(customer_id);
+CREATE INDEX IF NOT EXISTS idx_audit_reports_approval_status
+  ON public.audit_reports(approval_status, fetched_at DESC);
 CREATE INDEX IF NOT EXISTS idx_report_history_website ON public.report_history(website_id, recorded_at DESC);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON public.notifications(user_id, read_at);
 CREATE INDEX IF NOT EXISTS idx_email_delivery_status ON public.email_delivery_logs(status, created_at DESC);
@@ -487,12 +513,22 @@ CREATE POLICY "audit_requests_select" ON public.audit_requests
 
 CREATE POLICY "audit_requests_insert" ON public.audit_requests
   FOR INSERT TO authenticated
-  WITH CHECK (auth.uid() = user_id OR auth.uid() = customer_id OR public.is_staff());
+  WITH CHECK (
+    public.is_staff()
+    OR (
+      (auth.uid() = user_id OR auth.uid() = customer_id)
+      AND EXISTS (
+        SELECT 1 FROM public.websites w
+        WHERE w.id = website_id
+          AND (w.user_id = auth.uid() OR w.customer_id = auth.uid())
+      )
+    )
+  );
 
 CREATE POLICY "audit_requests_update" ON public.audit_requests
   FOR UPDATE TO authenticated
-  USING (public.is_admin() OR public.is_staff())
-  WITH CHECK (public.is_admin() OR public.is_staff());
+  USING (public.is_admin())
+  WITH CHECK (public.is_admin());
 
 CREATE POLICY "audit_requests_delete" ON public.audit_requests
   FOR DELETE TO authenticated
@@ -501,7 +537,13 @@ CREATE POLICY "audit_requests_delete" ON public.audit_requests
 -- audit_reports policies
 CREATE POLICY "audit_reports_select" ON public.audit_reports
   FOR SELECT TO authenticated
-  USING (auth.uid() = user_id OR auth.uid() = customer_id OR public.is_staff());
+  USING (
+    public.is_staff()
+    OR (
+      (auth.uid() = user_id OR auth.uid() = customer_id)
+      AND approval_status = 'approved'
+    )
+  );
 
 CREATE POLICY "audit_reports_insert" ON public.audit_reports
   FOR INSERT TO authenticated

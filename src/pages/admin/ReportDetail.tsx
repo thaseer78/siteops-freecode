@@ -83,7 +83,9 @@ export default function AdminReportDetail() {
   async function approve() {
     setBusy('approve')
     try {
-      const r = await api.post<{ ok: boolean; notified?: boolean }>(`/admin/reports/${id}/approve`)
+      const r = await api.post<{ ok: boolean; notified?: boolean }>(`/admin/reports/${id}/approve`, {
+        expected_status: report.approval_status,
+      })
       push({
         kind: 'success',
         title: 'Report approved',
@@ -100,7 +102,10 @@ export default function AdminReportDetail() {
     }
     setBusy('reject')
     try {
-      await api.post(`/admin/reports/${id}/reject`, { reason: rejectReason.trim() })
+      await api.post(`/admin/reports/${id}/reject`, {
+        reason: rejectReason.trim(),
+        expected_status: report.approval_status,
+      })
       push({ kind: 'success', title: 'Report rejected', body: 'The report remains hidden from the customer.' })
       setConfirmAction(null)
       load(true)

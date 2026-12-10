@@ -275,8 +275,8 @@ export const templates = {
   auditReceived: (name, website, requestId, base = baseUrl()) => ({
     subject: `Audit request received — ${website}`,
     html: layout({
-      heading: 'Your audit request is in the queue',
-      intro: `Hi ${name}, we've received your audit request for <strong>${website}</strong>. Our team runs each audit then reviews and delivers the report. You'll get an email the moment it is ready.`,
+      heading: 'Your audit request is awaiting approval',
+      intro: `Hi ${name}, we've received your audit request for <strong>${website}</strong>. Our team will review and approve the request before the audit starts. We'll notify you when the report has been reviewed.`,
       body: `<p style="font-size:12px;color:#64748B;margin:0">Request reference: ${requestId.slice(0, 8).toUpperCase()}</p>`,
       cta: 'View request', ctaUrl: `${base}/dashboard/requests`,
     }),
