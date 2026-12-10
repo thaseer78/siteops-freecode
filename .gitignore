@@ -24,6 +24,8 @@ data/**/*.db-wal
 .siteops/
 keys.json
 admin-credentials.txt
+supabase/.temp/
+supabase/.branches/
 
 # ── Logs ───────────────────────────────────────────────────────────────────
 *.log

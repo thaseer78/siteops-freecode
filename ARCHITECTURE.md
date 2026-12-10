@@ -65,7 +65,7 @@ policies and Edge Functions. Swapping is a repository-layer change; the API cont
 | sessions | id, user_id, token_hash, expires_at, ip, user_agent | → users |
 | email_tokens | id, user_id, kind(verify/reset), token_hash, expires_at, used_at | → users |
 | websites | id, user_id, name, url, created_at | → users; 1‑n audits |
-| audit_requests | id, website_id, user_id, status(pending/running/completed/failed), priority, note, timestamps, error | → websites, users |
+| audit_requests | id, website_id, user_id, status(pending/pending_admin_approval/in_progress/running/audit_in_progress/failed/audit_failed/rejected/completed/cancelled), priority, note, timestamps, error | → websites, users |
 | audit_reports | id, audit_request_id UNIQUE, website_id, user_id, 4 category scores, overall, strategy, findings_json, metrics_json, raw_json | → audit_requests |
 | notifications | id, user_id, type, title, body, link, read_at | → users |
 | email_logs | id, to_email, kind, subject, status(sent/failed/not_configured), provider, error, report_id | → audit_reports |
@@ -87,7 +87,7 @@ Indexes on every FK, `audit_requests(status, requested_at)`, `notifications(user
 - **RBAC:** `role ∈ customer | support | admin | super_admin` lives in `users` (never in the token
   payload or frontend state). Middleware re-reads the role from the DB on every request.
   - support: read customers/audits, notes, cannot manage admins.
-  - admin: + run audits, send reports, suspend customers.
+  - admin: + approve/reject audit requests, retry failed audits, review reports, send reports, suspend customers.
   - super_admin: + promote/demote users, platform settings.
 - **Customer isolation:** every customer query is scoped by `user_id` from the server session.
   Postgres RLS mirrors this (`auth.uid() = user_id`) with admin policies via a `is_admin()` helper.
@@ -109,13 +109,20 @@ GET  /api/auth/me          PATCH /api/auth/profile      GET/PATCH /api/auth/pref
 GET  /api/customer/dashboard
 CRUD /api/websites         POST /api/websites/:id/audits
 GET  /api/audits  /api/audits/:id        GET /api/reports/:id  /api/reports/:id/pdf
+POST /api/admin/audit-requests/:id/approve|reject|retry
+POST /api/admin/reports/:id/approve|reject
 GET  /api/notifications    POST /api/notifications/:id/read | /read-all
 POST /api/admin/login (alias of auth login, role-gated)
 GET  /api/admin/stats|customers|audits|email-logs|activity
-PATCH /api/admin/customers/:id          POST /api/admin/audits/:id/run|notes
+PATCH /api/admin/customers/:id          POST /api/admin/audits/:id/notes
 POST /api/admin/audits/:id/send-report  POST /api/admin/email-logs/:id/retry
-PATCH /api/admin/audits/:id/status
 ```
+
+Audit requests require explicit admin approval before execution. Completed reports enter the existing
+pending report-review state and remain inaccessible to customers until a second admin approval.
+Report review actions include the status last seen by the administrator; transitions are conditional
+on that status, so stale opposing decisions conflict instead of overwriting one another. Approval
+notifications are claimed only after a successful approval transition.
 
 ## 6. Milestones (all delivered in this build)
 

@@ -9,6 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'inspectra-approval-test-'))
+process.loadEnvFile = undefined
 process.env.DB_DRIVER = 'sqlite'
 process.env.DATA_DIR = tmpDir
 process.env.NODE_ENV = 'production'
@@ -30,7 +31,7 @@ globalThis.fetch = async (url, init) => {
       headers: { 'content-type': 'application/json' },
     })
   }
-  return realFetch(url, init)
+  throw new Error(`Blocked unexpected outbound request to ${new URL(String(url)).origin}`)
 }
 
 const { initDb, closeDb, one, all, run, id } = await import('../server/db.mjs')
@@ -214,7 +215,7 @@ try {
   })
 
   await test('admin can approve report, records activity, and sends notification once without duplicates', async () => {
-    const app1 = await admin.req('POST', `/api/admin/reports/${reportId}/approve`)
+    const app1 = await admin.req('POST', `/api/admin/reports/${reportId}/approve`, { expected_status: 'rejected' })
     assert.equal(app1.status, 200)
     assert.equal(app1.json.notified, true)
     assert.equal(app1.json.report.approval_status, 'approved')
@@ -273,6 +274,49 @@ try {
     const row = await one('SELECT approval_status FROM audit_reports WHERE id = ?', legacyId)
     assert.equal(row.approval_status, 'pending')
     assert.equal((await custA.req('GET', `/api/reports/${legacyId}`)).status, 404)
+  })
+
+  await test('concurrent report approval and rejection allow only one transition and notify only on approval', async () => {
+    const raceRequestId = id()
+    const raceReportId = id()
+    await run(
+      `INSERT INTO audit_requests (id, website_id, user_id, customer_id, status)
+       VALUES (?, ?, ?, ?, 'completed')`,
+      raceRequestId, siteAId, custAId, custAId,
+    )
+    await run(
+      `INSERT INTO audit_reports (id, audit_request_id, website_id, user_id, customer_id, url)
+       VALUES (?, ?, ?, ?, ?, 'https://site-a.example.com')`,
+      raceReportId, raceRequestId, siteAId, custAId, custAId,
+    )
+    const emailsBefore = sentEmails.length
+    const outcomes = await Promise.all([
+      admin.req('POST', `/api/admin/reports/${raceReportId}/approve`, { expected_status: 'pending' }),
+      admin.req('POST', `/api/admin/reports/${raceReportId}/reject`, {
+        reason: 'Concurrent review decision',
+        expected_status: 'pending',
+      }),
+    ])
+    assert.deepEqual(outcomes.map((response) => response.status).sort(), [200, 409])
+
+    const report = await one('SELECT approval_status, approval_notified_at FROM audit_reports WHERE id = ?', raceReportId)
+    const winner = outcomes.find((response) => response.status === 200)
+    if (winner.json.report.approval_status === 'approved') {
+      assert.equal(report.approval_status, 'approved')
+      assert.ok(report.approval_notified_at)
+      assert.equal(sentEmails.length, emailsBefore + 1)
+    } else {
+      assert.equal(report.approval_status, 'rejected')
+      assert.equal(report.approval_notified_at, null)
+      assert.equal(sentEmails.length, emailsBefore)
+      assert.equal(
+        Number((await one(
+          `SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND type = 'report' AND link = ?`,
+          custAId, `/dashboard/reports/${raceReportId}`,
+        )).n),
+        0,
+      )
+    }
   })
 } finally {
   globalThis.fetch = realFetch

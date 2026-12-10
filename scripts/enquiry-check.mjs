@@ -83,7 +83,7 @@ const enquiryId = r.json?.audit_request_id
 
 r = await req(customerA, 'GET', `/api/v1/audit-requests/${enquiryId}`)
 ok('Customer A sees own customer_notes', r.json?.request?.customer_notes === 'Urgent mobile audit needed before Friday.')
-ok('Enquiry status begins in pending or in_progress', ['pending', 'in_progress'].includes(r.json?.request?.status))
+ok('Enquiry waits for request approval', r.json?.request?.status === 'pending_admin_approval')
 
 // 3. Customer B isolation check
 r = await req(customerB, 'GET', `/api/v1/audit-requests/${enquiryId}`)
@@ -96,10 +96,11 @@ ok('Admin login succeeded', r.status === 200)
 // Admin updates status, internal admin notes, and assigned operator
 const SECRET_NOTE = `INTERNAL-OP-NOTE-${rand}: Client budget verified.`
 r = await req(admin, 'PATCH', `/api/v1/admin/enquiries/${enquiryId}`, {
-  status: 'in_progress',
   internal_admin_notes: SECRET_NOTE,
 })
 ok('Admin updated enquiry status & internal notes', r.status === 200 && r.json?.enquiry?.internal_admin_notes?.includes(SECRET_NOTE))
+r = await req(admin, 'PATCH', `/api/v1/admin/enquiries/${enquiryId}`, { status: 'completed' })
+ok('Admin cannot bypass request approval with a status edit', r.status === 409)
 
 // Admin adds note entry via notes sub-endpoint
 r = await req(admin, 'POST', `/api/admin/enquiries/${enquiryId}/notes`, {
@@ -130,7 +131,7 @@ ok('Customer blocked from POST /admin/enquiries/:id/notes', r.status === 403)
 
 // 7. Verify activity log entry
 r = await req(admin, 'GET', '/api/v1/admin/logs')
-ok('Activity log records ENQUIRY_STATUS_UPDATED', r.status === 200 && r.json?.activity?.some(a => a.action === 'ENQUIRY_STATUS_UPDATED'))
+ok('Activity log records enquiry updates', r.status === 200 && r.json?.activity?.some(a => a.action === 'ENQUIRY_UPDATED'))
 
 console.log(results.join('\n'))
 console.log(`\nFeature 10: ${pass} passed, ${fail} failed`)

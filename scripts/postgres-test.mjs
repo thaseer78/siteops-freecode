@@ -8,13 +8,31 @@
  *
  * Usage:
  *   node scripts/postgres-test.mjs
- *   DB_DRIVER=postgres DATABASE_URL=postgres://... node scripts/postgres-test.mjs
+ *   DATABASE_URL=postgres://postgres:postgres@127.0.0.1:55432/postgres node scripts/postgres-test.mjs
+ * Live checks are restricted to the local Supabase endpoint.
  */
 import assert from 'node:assert/strict'
-import { toPgSql, isUuid } from '../server/db.mjs'
-import { buildReportPdf } from '../server/pdf.mjs'
-import { sendMail } from '../server/mail.mjs'
-import { sendPush } from '../server/audit.mjs'
+
+process.loadEnvFile = undefined
+
+if (process.env.DATABASE_URL) {
+  let url
+  try { url = new URL(process.env.DATABASE_URL) } catch {
+    throw new Error('PostgreSQL tests require DATABASE_URL to be a direct local Supabase URL.')
+  }
+  if (!['postgres:', 'postgresql:'].includes(url.protocol)
+    || url.hostname !== '127.0.0.1'
+    || url.port !== '55432'
+    || url.search
+    || url.hash) {
+    throw new Error('Live PostgreSQL tests are restricted to 127.0.0.1:55432.')
+  }
+}
+
+const { toPgSql, isUuid } = await import('../server/db.mjs')
+const { buildReportPdf } = await import('../server/pdf.mjs')
+const { sendMail } = await import('../server/mail.mjs')
+const { sendPush } = await import('../server/audit.mjs')
 
 let pass = 0
 let fail = 0

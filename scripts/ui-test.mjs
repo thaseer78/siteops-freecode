@@ -86,15 +86,15 @@ await shot('websites')
 
 // ── request audit ──────────────────────────────────────────────────────────
 await page.getByRole('button', { name: /Request audit/i }).first().click()
-await page.getByRole('button', { name: /Run audit/i }).click()
-await page.waitForSelector('text=Measurement in progress', { timeout: 15000 })
+await page.getByRole('button', { name: /Submit request/i }).click()
+await page.waitForSelector('text=Waiting for admin approval', { timeout: 15000 })
 check('audit request accepted in UI', true)
 await shot('audit-modal')
 await page.keyboard.press('Escape')
 await page.goto(BASE + '/dashboard/requests', { waitUntil: 'networkidle' })
 try { await page.waitForSelector('text=Example Store', { timeout: 15000 }) }
 catch { results.push('    ↳ audits page text: ' + (await page.locator('body').innerText()).slice(0, 300).replace(/\n/g, ' | ')) }
-check('audit listed with status', (await page.locator('body').innerText()).match(/Pending|Running|Completed|Failed/) != null)
+check('audit listed awaiting admin approval', (await page.locator('body').innerText()).includes('Pending admin approval'))
 await shot('audits')
 
 // ── other customer pages ───────────────────────────────────────────────────
@@ -142,6 +142,12 @@ if (ADMIN_PASSWORD) {
   await ap.waitForURL('**/admin', { timeout: 15000 })
   await ap.waitForSelector('text=Admin Dashboard', { timeout: 15000 })
   check('admin dashboard loads', true)
+  await ap.waitForFunction(() => {
+    const body = document.body.innerText
+    return body.includes('Pending Audit Requests') && body.includes('Example Store')
+  }, null, { timeout: 15000 })
+  check('admin dashboard shows pending audit request', (await ap.locator('body').innerText()).includes('Pending Audit Requests')
+    && (await ap.locator('body').innerText()).includes('Example Store'))
   await ap.screenshot({ path: path.join(SCREENSHOT_DIR, 'ui-admin-dashboard.png') })
   await ap.goto(BASE + '/admin/enquiries', { waitUntil: 'networkidle' })
   check('admin enquiry queue lists customer request', (await ap.locator('body').innerText()).includes('Example Store'))
@@ -154,6 +160,36 @@ if (ADMIN_PASSWORD) {
   await ap.screenshot({ path: path.join(SCREENSHOT_DIR, 'ui-admin-customers.png') })
   await ap.goto(BASE + '/admin/emails', { waitUntil: 'networkidle' })
   check('admin email log renders', /Email (logs|delivery)/i.test(await ap.locator('body').innerText()))
+  await ap.route('**/api/admin/reports/ui-share-fixture', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      report: {
+        id: 'ui-share-fixture', approval_status: 'approved', url: 'https://example.com',
+        website_name: 'Example Store', customer: 'Asha Rao', email: 'customer@example.com',
+        findings: [], recommendations: [],
+        mobile_scores: { performance: 80, accessibility: 90, best_practices: 90, seo: 90 },
+        desktop_scores: { performance: 90, accessibility: 90, best_practices: 90, seo: 90 },
+        mobile_overall: 88, desktop_overall: 90, overall: 89,
+        audited_at: '2026-01-01T00:00:00.000Z', fetched_at: '2026-01-01T00:00:00.000Z',
+      },
+      enquiry: {
+        id: 'ui-share-request', status: 'completed', url: 'https://example.com',
+        website_name: 'Example Store', customer: 'Asha Rao', email: 'customer@example.com',
+        customer_id: 'ui-share-customer', requested_at: '2026-01-01T00:00:00.000Z',
+        internal_admin_notes: null, assigned_admin: null,
+      },
+      emails: [],
+    }),
+  }))
+  await ap.goto(`${BASE}/admin/reports/ui-share-fixture`, { waitUntil: 'networkidle' })
+  await ap.getByRole('button', { name: 'Send Report' }).click()
+  const mailto = await ap.getByRole('link', { name: /Open email app/ }).getAttribute('href') || ''
+  const decodedMailto = decodeURIComponent(mailto)
+  check('manual report sharing opens an email-app draft with the authenticated report URL',
+    mailto.startsWith('mailto:customer%40example.com?')
+      && decodedMailto.includes(new URL('/dashboard/reports/ui-share-fixture', BASE).toString())
+      && decodedMailto.includes('reviewed and approved by Inspectra Technologies'))
   await adminCtx.close()
 } else {
   results.push('  ! admin checks skipped (no operator password available)')

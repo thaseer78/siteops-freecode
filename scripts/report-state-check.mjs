@@ -61,41 +61,53 @@ if (verifyUrl) {
 r = await req(user, 'POST', '/api/v1/auth/login', { email, password: 'GoodPass1234' })
 ok('Customer authentication successful', r.status === 200)
 
-// 2. Dispatch audit request for test domain
-r = await req(user, 'POST', '/api/v1/audit-requests', {
+// 2. Register a site and submit a request that remains pending until approved.
+r = await req(user, 'POST', '/api/v1/websites', {
   url: 'https://example.com',
   display_name: 'State Test Store',
 })
-ok('Audit request created and queued', r.status === 202 && !!r.json?.audit_request_id)
+const siteId = r.json?.website?.id
+r = await req(user, 'POST', `/api/v1/websites/${siteId}/audits`, {})
+ok('Audit request submitted for approval', r.status === 202 && !!r.json?.audit_request_id)
 const reqId = r.json?.audit_request_id
+r = await req(user, 'GET', `/api/v1/audit-requests/${reqId}`)
+ok('Customer submission does not start audit execution', r.json?.request?.status === 'pending_admin_approval')
 
 // 3. Verify in-flight duplicate block
-r = await req(user, 'POST', '/api/v1/audit-requests', {
-  url: 'https://example.com',
-  display_name: 'State Test Store',
-})
-ok('Duplicate concurrent request prevented', r.status === 409 || r.status === 202)
+r = await req(user, 'POST', `/api/v1/websites/${siteId}/audits`, {})
+ok('Duplicate in-flight audit request prevented', r.status === 409)
 
-// 4. Poll for terminal state (completed or failed with truthful message)
+r = await req(admin, 'POST', '/api/v1/auth/admin/login', { email: adminEmail, password: adminPass })
+const adminAuthenticated = r.status === 200
+ok('Admin login for request approval', adminAuthenticated)
+r = await req(admin, 'POST', `/api/v1/admin/audit-requests/${reqId}/approve`)
+ok('Audit request requires explicit admin approval', adminAuthenticated && r.status === 202)
+
+// 4. Poll for terminal state (completed or audit_failed with truthful message)
 let terminalRequest = null
 for (let i = 0; i < 20; i++) {
   r = await req(user, 'GET', `/api/v1/audit-requests/${reqId}`)
-  if (['completed', 'failed'].includes(r.json?.request?.status)) {
+  if (['completed', 'audit_failed'].includes(r.json?.request?.status)) {
     terminalRequest = r.json?.request
     break
   }
   await new Promise((res) => setTimeout(res, 1000))
 }
-ok('Audit transitioned to a valid terminal state', terminalRequest !== null && ['completed', 'failed'].includes(terminalRequest.status), terminalRequest?.status)
+ok('Approved audit transitioned to a valid terminal state', terminalRequest !== null && ['completed', 'audit_failed'].includes(terminalRequest.status), terminalRequest?.status)
 
-if (terminalRequest?.status === 'failed') {
+if (terminalRequest?.status === 'audit_failed') {
   ok('Failed audit records provider message truthfully', !!terminalRequest.error && (terminalRequest.error.length > 5))
 } else if (terminalRequest?.status === 'completed') {
-  const reportId = terminalRequest.report_id
-  ok('Completed audit provides report_id', !!reportId)
+  const enquiry = await req(admin, 'GET', `/api/v1/admin/enquiries/${reqId}`)
+  const reportId = enquiry.json?.raw_report?.id
+  ok('Completed audit produces a pending report', !!reportId && enquiry.json?.report?.approval_status === 'pending')
   if (reportId) {
     r = await req(user, 'GET', `/api/v1/reports/${reportId}`)
-    ok('Report detail endpoint responds 200', r.status === 200)
+    ok('Customer cannot access report before second approval', r.status === 404)
+    r = await req(admin, 'POST', `/api/v1/admin/reports/${reportId}/approve`)
+    ok('Admin approves report in second stage', r.status === 200 && r.json?.report?.approval_status === 'approved')
+    r = await req(user, 'GET', `/api/v1/reports/${reportId}`)
+    ok('Report detail endpoint responds after report approval', r.status === 200)
     ok('Report includes overall score', typeof r.json?.report?.overall === 'number' || r.json?.report?.overall === null)
     ok('Report includes findings array', Array.isArray(r.json?.report?.findings))
     ok('Report includes recommendations array', Array.isArray(r.json?.report?.recommendations))
@@ -103,8 +115,7 @@ if (terminalRequest?.status === 'failed') {
 }
 
 // 5. Admin report view parity
-r = await req(admin, 'POST', '/api/v1/auth/admin/login', { email: adminEmail, password: adminPass })
-if (r.status === 200) {
+if (adminAuthenticated) {
   r = await req(admin, 'GET', '/api/v1/admin/reports')
   ok('Admin can access reports collection', r.status === 200 && Array.isArray(r.json?.reports))
 } else {

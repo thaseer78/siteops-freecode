@@ -12,6 +12,8 @@
     "start": "NODE_ENV=production node server/index.mjs",
     "db:reset": "node server/db.mjs --reset",
     "test:smoke": "node scripts/smoke-test.mjs",
+    "test:approval": "node scripts/audit-approval-test.mjs",
+    "test:postgres-approval": "node scripts/postgres-audit-approval-test.mjs",
     "test:postgres": "node scripts/postgres-test.mjs",
     "dev:api": "node server/index.mjs"
   },
