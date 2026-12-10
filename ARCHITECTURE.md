@@ -94,6 +94,9 @@ Indexes on every FK, `audit_requests(status, requested_at)`, `notifications(user
 - **CSRF/origin:** same-origin check on mutating requests; no wildcard CORS.
 - **Rate limits:** login/register/forgot (10/min/IP), audit runs (6/min/user), email sends (10/min/admin).
 - **Input validation:** URL must be http(s) + host; lengths capped; all SQL parameterised.
+- **Audit target boundary:** direct HTTP(S) checks pin DNS to validated public addresses and
+  revalidate redirects. PageSpeed Insights independently fetches the submitted URL; its DNS
+  resolution and redirects are outside this application's pinning boundary.
 - **Audit truthfulness:** scores come only from PageSpeed Insights. "Security monitoring" is never
   claimed; the UI states what was and was not measured.
 
