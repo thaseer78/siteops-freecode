@@ -63,7 +63,23 @@ To resolve the event-trigger ownership conflict without modifying cluster roles 
 - **Ownership before vs. after `--no-owner` restore:**
   - **In archive (`backup.dump`):** `rls_auto_enable()` and `ensure_rls` are listed with owner `postgres`, and `public.*` tables are owned by `postgres`.
   - **After `--no-owner` restore as `supabase_admin`:** Both `public.rls_auto_enable()` (`prosecdef = t`) and `ensure_rls` (`evtenabled = O`) are owned by `supabase_admin` (`rolsuper = t`), avoiding the event-trigger superuser conflict.
-  - **Important privilege limitation discovered:** Because `--no-owner` leaves `public.*` tables owned by `supabase_admin` and `20261204000001` revokes `PUBLIC`/`anon`/`authenticated` privileges, `postgres` (`rolsuper = f`) retains `SELECT` only (via `pg_read_all_data`) and has `INSERT = f, UPDATE = f, DELETE = f` on `public.audit_reports`. For Express (`postgres` role) to write to a `--no-owner`-restored database, post-restore privilege/ownership reconciliation is required (`GRANT ALL ON ALL TABLES, SEQUENCES, FUNCTIONS IN SCHEMA public TO postgres;` or reassigning `public` tables/sequences/non-event-trigger functions to `postgres` while keeping `rls_auto_enable()` and `ensure_rls` owned by `supabase_admin`).
+  - **Important privilege limitation discovered:** Because `--no-owner` leaves `public.*` tables owned by `supabase_admin` and `20261204000001` revokes `PUBLIC`/`anon`/`authenticated` privileges, `postgres` (`rolsuper = f`) retains `SELECT` only (via `pg_read_all_data`) and has `INSERT = f, UPDATE = f, DELETE = f` on `public.audit_reports`. For Express (`postgres` role) to write to a `--no-owner`-restored database, post-restore privilege/ownership reconciliation is required.
+
+### Ownership & minimum-privilege reconciliation validation (`inspectra_backup_validation_reconcile_20261230`)
+Tested in a **new** isolated database `inspectra_backup_validation_reconcile_20261230` (leaving `inspectra_backup_validation_custom_20261230` untouched):
+- **Ownership state in `--no-owner` restore:** All `17` `public` tables, all `8` `public` functions (including `rls_auto_enable()`), and all `7` event triggers (including `ensure_rls`) are owned by `supabase_admin` (`0` `public` sequences/views).
+- **Minimum required runtime privileges for Express (`postgres` role, `rolsuper = f`, `rolbypassrls = t`):**
+  ```sql
+  GRANT USAGE ON SCHEMA public TO postgres;
+  GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO postgres;
+  GRANT EXECUTE ON FUNCTION public.check_and_consume_audit_rate_limit(UUID, INTEGER, INTEGER, INTEGER) TO postgres;
+  ```
+- **Verification results:**
+  - `role_table_grants` in `public`: `postgres = 68` (`SELECT, INSERT, UPDATE, DELETE` × `17` tables), `service_role = 55`, `supabase_admin = 119`; `PUBLIC`, `anon`, and `authenticated` remain at **`0`** table grants.
+  - RLS remains enabled on **`17/17`** `public` tables; `postgres` remains `rolsuper = f`.
+  - **Representative API operations as `postgres` (rolled-back `BEGIN ... ROLLBACK`):** `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` on `audit_rate_limits`, `check_and_consume_audit_rate_limit(...)` RPC, and `INSERT`/`UPDATE`/`DELETE` on `settings` all succeeded.
+  - **Event trigger check:** `CREATE TABLE public._tmp_rls_trigger_check` (rolled back) automatically triggered `ensure_rls` -> `public.rls_auto_enable()` and set `relrowsecurity = true`.
+- **Security impact:** Zero superuser escalation, zero RLS weakening, and zero privileges granted to `PUBLIC`, `anon`, or `authenticated`.
 
 ## Production database verification (read-only)
 
