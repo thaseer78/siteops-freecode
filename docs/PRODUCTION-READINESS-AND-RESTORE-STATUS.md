@@ -101,9 +101,16 @@ Tested the Express API (`server/index.mjs`, running as `postgres` with `rolsuper
 Read-only inspection was executed inside `BEGIN READ ONLY` ... `ROLLBACK` against the configured Supabase Transaction Pooler (`aws-1-ap-northeast-2.pooler.supabase.com:6543/postgres`) on PostgreSQL `17.12`.
 
 ### Database role & permissions
-- **Configured pooler role (`.env`):** `postgres` (`rolsuper=false`, `rolbypassrls=true`, `rolcreaterole=true`, `rolcreatedb=true`, `rolcanlogin=true`).
+- **Configured pooler role (local `.env`):** `postgres` (`rolsuper=false`, `rolbypassrls=true`, `rolcreaterole=true`, `rolcreatedb=true`, `rolcanlogin=true`).
 - **Grants verified for `postgres`:** `SELECT, INSERT, UPDATE, DELETE, REFERENCES, TRIGGER, TRUNCATE` on `public.users`, `public.websites`, `public.audit_requests`, `public.audit_reports`, and `public.audit_rate_limits`; `EXECUTE` on `public.check_and_consume_audit_rate_limit`.
-- **Render live runtime role:** `UNKNOWN` directly from Render (`/api/health` timed out at 10s during cold start and does not expose `current_user`; if Render uses the same Supabase pooler `DATABASE_URL`, it runs as `postgres` with `BYPASSRLS`).
+- **Render live runtime identity & evidence:**
+  - `GET https://inspectra-technologies.onrender.com/api/health` returned `200 OK` (`{"ok":true,"service":"inspectra-api","version":"2.0.0","db_driver":"postgres","db":"postgres","sandbox_email":true,"time":"2026-12-30T16:20:21.536Z"}`), confirming Render's live API connects to PostgreSQL.
+  - **Configured Render `DATABASE_URL` username:** `UNKNOWN` (no `render` CLI or `RENDER_*` API key is present in this workspace, so Render Dashboard → Environment cannot be read programmatically).
+  - **Render-originated PostgreSQL identity (`current_user`, `session_user`, `current_database()`, `server_version`):** `UNKNOWN` (`/api/health` does not expose SQL role/session fields, and Render Shell was not accessible from this environment).
+  - **Exact read-only check for Render Shell (run in Render Dashboard → Service → Shell without printing `DATABASE_URL`):**
+    ```bash
+    node -e "import('pg').then(async ({default:pg})=>{const p=new pg.Pool({connectionString:process.env.DATABASE_URL,ssl:{rejectUnauthorized:false}});const r=await p.query(\"SELECT current_user, session_user, current_database(), current_setting('server_version') AS server_version\");console.log(r.rows[0]);await p.end();})"
+    ```
 - **Migration tracking table:** `supabase_migrations.schema_migrations` does not exist in production (`relation "supabase_migrations.schema_migrations" does not exist`), indicating migrations were applied via SQL Editor rather than Supabase CLI.
 
 ### Evidence-based migration reconciliation (all 10 migrations)
