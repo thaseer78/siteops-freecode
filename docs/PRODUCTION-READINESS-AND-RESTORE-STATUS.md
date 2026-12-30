@@ -20,6 +20,36 @@ The December 12, 2026 Supabase backup was restored and validated in a separate l
 
 **Result: PASS for isolated backup restoration and data-count reconciliation.**
 
+## December 30 fresh backup validation (isolated Docker)
+
+The December 30, 2026 production backup (`C:\InspectraBackups\2026-12-30`) was transferred to `/restore-2026-12-30` inside `inspectra-pg1712-backup-validation` (`supabase/postgres:17.12.0.013`) and tested against a separate database `inspectra_backup_validation_fresh_20261230` (leaving `/restore` and `inspectra_backup_validation_pg1712_20261230` untouched).
+
+| Item | Result |
+| --- | --- |
+| Target database | `inspectra_backup_validation_fresh_20261230` (created from `template0`) |
+| SHA-256 preflight | Passed (all 4 files matched recorded hashes) |
+| Role preflight | All referenced roles (`supabase_realtime_admin`, `supabase_auth_admin`, `supabase_storage_admin`, `postgres`, `supabase_admin`, etc.) present in `pg_roles` |
+| Schema restore (`schema.sql`) | **FAILED** (`SCHEMA_EXIT=3`, rolled back cleanly via `--single-transaction`) |
+| Data restore (`data.sql`) | **NOT RUN** (stopped per `ON_ERROR_STOP` and fail-fast rule; `0` of `451` rows restored) |
+
+### Exact failure & root cause
+- **Failing statement:** `/restore-2026-12-30/schema.sql:10030-10032`:
+  ```sql
+  CREATE EVENT TRIGGER ensure_rls ON ddl_command_end
+           WHEN TAG IN ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO')
+     EXECUTE FUNCTION public.rls_auto_enable();
+  ```
+- **Exact PostgreSQL error:**
+  ```text
+  psql:/restore-2026-12-30/schema.sql:10032: ERROR:  Superuser owned event trigger must execute a superuser owned function
+  DETAIL:  The current user "supabase_admin" is a superuser and the function "public.rls_auto_enable" is owned by a non-superuser
+  ```
+- **Comparison against December 12 backup:**
+  - The December 12 `schema.sql` was dumped without ownership statements (`Owner: -`), so `public.rls_auto_enable()` remained owned by `supabase_admin` (`rolsuper = true`) and `CREATE EVENT TRIGGER ensure_rls` succeeded.
+  - The December 30 `schema.sql` was dumped **with** `OWNER TO` statements (`pg_dump --schema-only --no-publications --no-subscriptions`): line `1104` sets `ALTER FUNCTION public.rls_auto_enable() OWNER TO postgres;` (`rolsuper = false` in Supabase Postgres), and line `10030-10032` then executes `CREATE EVENT TRIGGER ensure_rls` as `supabase_admin` (`rolsuper = true`) *before* line `10035` (`ALTER EVENT TRIGGER ensure_rls OWNER TO postgres;`).
+- **Production impact:** None (`inspectra_backup_validation_fresh_20261230` rolled back cleanly; production and December 12 backup/database untouched).
+- **Action required before re-validating December 30 backup:** Re-dump `schema.sql` with `--no-owner` (matching the working December 12 dump format) or restore using `backup.dump` / an explicit non-superuser `SET ROLE postgres` wrapper around `ensure_rls`, then re-run isolated validation to `451/451` rows before any production migration.
+
 ## Production database verification (read-only)
 
 Read-only inspection was executed inside `BEGIN READ ONLY` ... `ROLLBACK` against the configured Supabase Transaction Pooler (`aws-1-ap-northeast-2.pooler.supabase.com:6543/postgres`) on PostgreSQL `17.12`.
