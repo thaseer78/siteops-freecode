@@ -18,22 +18,37 @@ Apply the four migrations in exact filename order:
 4. `supabase/migrations/20261209000003_audit_request_execution_claim.sql`
    - Adds `execution_claim_id UUID` to `public.audit_requests` (required at startup by `recoverStaleAuditRequests()` on `feature/report-approval-workflow`).
 
-### Executing Role & Verified Permissions
-- Read-only production inspection confirmed `current_user = 'postgres'` and `tableowner = 'postgres'` on `public.audit_requests`.
-- Because `postgres` is the table owner, `postgres` can execute `ALTER TABLE`, `DROP POLICY` / `CREATE POLICY`, and `CREATE INDEX` on `public.audit_requests` without superuser privileges (`rolsuper = false`).
-- `20261209000001` references `public.is_admin()` (verified present in production).
+### Executing Role & Verified Object Ownership / Privileges (Read-Only Verified)
+All affected database objects were inspected directly in production (`BEGIN READ ONLY ... ROLLBACK`) without inferring from `audit_requests` alone:
+
+| Object | Type | Current Production Owner | Required Privilege for `postgres` | Verified |
+| --- | --- | --- | --- | --- |
+| `public` | Schema | `pg_database_owner` | `USAGE`, `CREATE` (for indexes) | `pg_usage=true`, `pg_create=true` |
+| `public.audit_requests` | Table | `postgres` | Table owner (`ALTER TABLE`, `POLICY`, `INDEX`) | `tableowner='postgres'` |
+| `audit_requests_status_check` | Constraint | Owned by `audit_requests` (`postgres`) | `DROP` / `ADD CONSTRAINT` via table owner | Present (5 statuses) |
+| `audit_requests_update` | RLS Policy | Owned by `audit_requests` (`postgres`) | `DROP` / `CREATE POLICY` via table owner | Present (`is_admin() OR is_staff()`) |
+| `public.is_admin()` | Function | `postgres` | `EXECUTE` / reference in policy | `owner='postgres'`, `pg_exec=true` |
+| `idx_audit_requests_pending_admin_approval` | Index (new) | Will be owned by `postgres` | `CREATE INDEX` on `audit_requests` | Missing (expected) |
+| `idx_audit_requests_one_active_per_website` | Unique Index (new) | Will be owned by `postgres` | `CREATE UNIQUE INDEX` on `audit_requests` | Missing (expected) |
+| `public.audit_requests.execution_claim_id` | Column (new) | Part of `audit_requests` (`postgres`) | `ADD COLUMN` via table owner | Missing (expected) |
+
+### Migration Tracking Mechanism & Safe Reconciliation
+- `supabase/config.toml` configures Supabase CLI migrations (`[db.migrations] enabled = true`, `schema_paths = ["./migrations/*.sql"]`), which expect `supabase_migrations.schema_migrations`.
+- Read-only production inspection confirmed **no `supabase_migrations` schema exists** in production (`users`, `websites`, `audit_requests`, `audit_reports`, etc. were applied manually via SQL Editor / `psql`).
+- **Reconciliation rule:** Do **not** run `supabase db push` directly against an untracked database (it would attempt to re-execute `20261122000001`–`20261206000001`). Execute the four pending migrations manually in order, or if adopting Supabase CLI later, run `supabase migration repair --status applied` for each verified version only after confirming its objects exist.
 
 ---
 
 ## 2. Pre-Migration Backup Verification & Recovery
 
 1. **Verify Supabase Dashboard backups / PITR:** Confirm a recent Supabase snapshot or PITR recovery point is active in **Supabase Dashboard → Database → Backups**.
-2. **Verify local December 30 backup (`C:\InspectraBackups\2026-12-30`):**
+2. **Verify local December 30 backup (`C:\InspectraBackups\2026-12-30`) & freshness:**
    - `backup.dump` (`488,495` bytes): SHA-256 `31F370CD52BF326BFDF3ABCE30507745FF2DA5703E23051406D4A862252ED917`
    - `schema.sql` (`375,404` bytes): SHA-256 `DC66192A70CA41E04C5F5C52FD57658AD0D6510D8DE4D43E58A989B341EC470F`
    - `data.sql` (`148,594` bytes): SHA-256 `60F530A356EAA551C32714F7D4809DC9E59673309FBFAD9F932039B30878C7D2`
    - `roles-metadata.txt` (`6,554` bytes): SHA-256 `4197F1D9231CAD3DA3DDEB635EB41DF99C00FD580CD3880968E9C6E87E28DA15`
-   - **STOP** if any hash mismatches or if `C:\InspectraBackups\2026-12-30` is unreadable; capture a fresh `pg_dump` into a new dated directory before proceeding if production data changed since `2026-12-30`.
+   - **Backup adequacy verified (`2026-12-30 22:01 +05:30`):** Production row counts and latest timestamps (`users=6` max `2026-12-07T08:27Z`, `websites=4` max `2026-12-07T08:28Z`, `audit_requests=4` max `2026-12-07T08:32Z`, `audit_reports=4` max `2026-12-07T13:51Z`, `activity_logs=45` max `2026-12-08T15:22Z`, `sessions=5` max `2026-12-07T13:56Z`) match `C:\InspectraBackups\2026-12-30` **100%**. It remains an exact recovery point unless new writes occur before the maintenance window.
+   - **STOP** if any hash mismatches or if preflight shows newer writes/row counts than `2026-12-30`; capture a fresh `pg_dump` into a new dated directory before proceeding if production data changes before execution.
 3. **Recovery procedure (if full database restore is required):**
    - Prefer Supabase Dashboard PITR/snapshot restore first.
    - If restoring from `backup.dump` via `pg_restore`, restore schema with `--schema-only --no-owner --single-transaction --exit-on-error`, restore data with `--data-only --disable-triggers --no-owner --single-transaction --exit-on-error`, and re-apply the three minimum `postgres` grants (`USAGE ON SCHEMA public`, `SELECT/INSERT/UPDATE/DELETE ON ALL TABLES IN SCHEMA public`, `EXECUTE ON public.check_and_consume_audit_rate_limit`).
@@ -47,12 +62,16 @@ Run inside `BEGIN READ ONLY; ... ROLLBACK;`:
 ```sql
 BEGIN READ ONLY;
 
--- 1. Confirm executing role and table ownership
+-- 1. Confirm executing role, schema privileges, and table ownership
 SELECT current_user, session_user,
+       has_schema_privilege('postgres', 'public', 'USAGE') AS public_usage,
+       has_schema_privilege('postgres', 'public', 'CREATE') AS public_create,
        (SELECT tableowner FROM pg_tables WHERE schemaname = 'public' AND tablename = 'audit_requests') AS audit_requests_owner;
 
--- 2. Confirm public.is_admin() exists
-SELECT proname, prosecdef FROM pg_proc p
+-- 2. Confirm public.is_admin() exists, owner, and EXECUTE privilege
+SELECT p.proname, pg_get_userbyid(p.proowner) AS owner, p.prosecdef,
+       has_function_privilege('postgres', p.oid, 'EXECUTE') AS pg_exec
+FROM pg_proc p
 JOIN pg_namespace n ON n.oid = p.pronamespace
 WHERE n.nspname = 'public' AND p.proname = 'is_admin';
 
@@ -77,8 +96,8 @@ ROLLBACK;
 ```
 
 ### Preflight STOP Conditions
-- **STOP** if `current_user <> 'postgres'` or `audit_requests_owner <> 'postgres'`.
-- **STOP** if `public.is_admin()` is missing.
+- **STOP** if `current_user <> 'postgres'`, `public_usage <> true`, `public_create <> true`, or `audit_requests_owner <> 'postgres'`.
+- **STOP** if `public.is_admin()` is missing or `pg_exec <> true`.
 - **STOP** if Query 3 returns any `status` outside `('pending','pending_admin_approval','in_progress','audit_in_progress','running','completed','failed','audit_failed','rejected','cancelled')`.
 - **STOP** if Query 4 returns **any row** (`active_count > 1`); resolve duplicate active requests manually before running `20261209000002`.
 
@@ -152,7 +171,17 @@ ROLLBACK;
 
 ---
 
-## 7. Unresolved Risks
+## 7. Locking, Downtime & Execution Prerequisites
+- **Locking behavior:**
+  - `20261208000001` (`ALTER TABLE ... DROP/ADD CONSTRAINT`), `20261209000001` (`DROP/CREATE POLICY`), and `20261209000003` (`ADD COLUMN`) acquire brief `ACCESS EXCLUSIVE` locks on `public.audit_requests`.
+  - `20261208000001` (`CREATE INDEX`) and `20261209000002` (`CREATE UNIQUE INDEX`) do **not** use `CONCURRENTLY` and acquire `SHARE` locks (blocking concurrent writes on `public.audit_requests` during build; sub-second on 4 rows, but will wait behind any active long-running query).
+  - **Mitigation:** Run DDL with `SET lock_timeout = '5s'; SET statement_timeout = '30s';` during a quiet window so lock contention fails fast rather than queuing API traffic.
+- **Explicit prerequisites before human approval & execution:**
+  1. Confirm `C:\InspectraBackups\2026-12-30` hashes and verify preflight row counts still match (otherwise take a fresh `pg_dump` first).
+  2. Run Section 3 Preflight SQL (`BEGIN READ ONLY ... ROLLBACK`) and confirm zero STOP conditions.
+  3. Confirm no Render deployment of `feature/report-approval-workflow` starts until Section 5 Post-Migration Verification passes.
+
+## 8. Unresolved Risks
 1. **Live Render Shell SQL proof:** Configured Render `DATABASE_URL` username (`postgres.vlexscigakmhdgnlznzt`) and pooler (`aws-1-ap-northeast-2.pooler.supabase.com:6543`) match local read-only verification, but Render-originated `current_user`/`session_user` has not yet been executed directly from Render Shell.
-2. **Data drift between Dec 30 backup and migration window:** Verify whether any new production rows were written after `2026-12-30 21:31` before executing DDL; take a fresh snapshot if needed.
-3. **Migration tracking table absent:** `supabase_migrations.schema_migrations` does not exist in production, so manual SQL Editor execution must be tracked carefully against this package.
+2. **Data drift before maintenance window:** Re-verify `audit_requests` and `activity_logs` counts immediately before execution in case new traffic occurs after `2026-12-30 22:01 +05:30`.
+3. **Migration tracking table absent:** `supabase_migrations.schema_migrations` does not exist in production, so manual SQL Editor execution must be tracked carefully against this package (do not run `supabase db push` without `supabase migration repair`).
