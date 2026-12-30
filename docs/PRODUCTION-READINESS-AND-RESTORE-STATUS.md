@@ -75,13 +75,49 @@ Apply the four missing migrations in filename order against production Supabase 
 ## Production Migration Execution & Compatibility Plan (Not Executed)
 
 ### 1. Pre-migration checks: Render role & fresh backup
-1. **Verify Render's actual PostgreSQL runtime role safely (without exposing secrets):**
-   - In Render Dashboard → Service → **Environment**, confirm `DATABASE_URL` uses the Supabase Transaction/Session Pooler (`postgres.<project-ref>`), matching `postgres` (`rolbypassrls = true`).
-   - Optionally inspect `pg_stat_activity` in Supabase SQL Editor (`SELECT usename, application_name, state FROM pg_stat_activity WHERE datname = current_database();`) while Render is warm (`GET /api/health`) to confirm the live Render pooler connection uses `usename = 'postgres'`.
-   - Note: `https://inspectra-technologies.onrender.com/api/health` does not expose `current_user` (and timed out at 10s on cold start), so Render's live runtime role remains **UNKNOWN** until confirmed via Render env vars or warm `pg_stat_activity`.
-2. **Obtain a fresh production backup & validate rollback/recovery before any DDL:**
-   - Capture a fresh logical backup (`pg_dump` schema + data) or Supabase Dashboard PITR/snapshot **immediately prior** to applying migrations, storing the dump outside the repository in a read-only backup folder.
-   - Verify the existing `inspectra-pg1712-backup-validation` Docker container can restore the fresh dump cleanly if needed, or prepare targeted reverse-DDL rollback statements (see each migration below).
+1. **Render runtime-role verification procedure (no code changes or secret exposure):**
+   - **Limitation of `pg_stat_activity`:** `server/db.mjs` creates `pg.Pool` without a custom `application_name`, and Supabase's Supavisor pooler multiplexes client sessions (`application_name = 'Supavisor'`, `usename = 'postgres'`). Therefore, `pg_stat_activity` alone cannot isolate which specific `Supavisor` backend slot belongs to Render vs. another pooler client.
+   - **Safest verification steps:**
+     1. In **Render Dashboard → Service → Environment**, inspect `DATABASE_URL` (masked) and verify the username prefix is `postgres.<project-ref>` and the host is the Supabase Pooler (`*.pooler.supabase.com:6543` or `:5432`).
+     2. Wake Render (`GET https://inspectra-technologies.onrender.com/api/health`) and run a read-only check in Supabase SQL Editor:
+        ```sql
+        SELECT usename, application_name, state, COUNT(*) AS connections
+        FROM pg_stat_activity
+        WHERE datname = current_database()
+        GROUP BY usename, application_name, state
+        ORDER BY connections DESC;
+        ```
+     3. Confirm no unexpected application role (other than `postgres`, `authenticator`, `pgbouncer`, `supabase_admin`) is active, and verify `postgres` attributes (`rolbypassrls = true`):
+        ```sql
+        SELECT rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolcanlogin
+        FROM pg_roles
+        WHERE rolname = 'postgres';
+        ```
+   - **Current status:** `UNKNOWN` directly from Render (`/api/health` timed out at 10s on cold start and does not expose `current_user`).
+
+2. **Fresh production backup procedure (never overwrite `C:\InspectraBackups\2026-12-12`):**
+   - **Supabase native backups / PITR:** Check **Supabase Dashboard → Database → Backups** (and **Point in Time Recovery** if enabled on the plan) to confirm a recent snapshot/PITR window exists before any DDL.
+   - **Tooling note:** Host `PATH` does not have `pg_dump`, `psql`, or `supabase` CLI installed; the existing validation container (`inspectra-pg1712-backup-validation`) has `pg_dump (PostgreSQL) 17.12` but is on an internal-only Docker network (`inspectra-pg1712-backup-validation-net`) with no external network access.
+   - **Logical backup steps (into a new dated directory `C:\InspectraBackups\2026-12-30`):**
+     1. Create `C:\InspectraBackups\2026-12-30` (never write to `C:\InspectraBackups\2026-12-12`).
+     2. Run an ephemeral `supabase/postgres:17.12.0.013` container with external network access (without modifying `inspectra-pg1712-backup-validation`) mounting `C:\InspectraBackups\2026-12-30:/backup` and passing `DATABASE_URL` (Session Pooler port `5432` recommended for `pg_dump` consistency):
+        - Schema dump: `pg_dump "$DATABASE_URL" --schema-only --no-publications --no-subscriptions -f /backup/schema.sql`
+        - Data dump: `pg_dump "$DATABASE_URL" --data-only --column-inserts=false -f /backup/data.sql` (or default `COPY` format matching `2026-12-12`).
+     3. **Roles & ownership considerations:** `pg_dump` does not include cluster-wide roles (`CREATE ROLE`). As verified in the `2026-12-12` restore, `schema.sql` references `supabase_realtime_admin` (`GRANT ALL ON SCHEMA realtime TO supabase_realtime_admin;`), which is absent by default in `supabase/postgres:17.12.0.013`. Keep role preflight (`CREATE ROLE supabase_realtime_admin NOINHERIT NOLOGIN;` as `supabase_admin`) in the isolated restore procedure.
+     4. **Backup integrity checks:** Verify non-zero file sizes, `grep -c '^COPY ' data.sql`, record SHA-256 checksums, and mark `C:\InspectraBackups\2026-12-30` read-only.
+
+3. **Recovery and restore-validation checklist (using `inspectra-pg1712-backup-validation`):**
+   - [ ] Mount `C:\InspectraBackups\2026-12-30` read-only (or copy into a new read-only mount) without modifying `C:\InspectraBackups\2026-12-12` or existing databases.
+   - [ ] Confirm `supabase_realtime_admin` exists (`NOINHERIT NOLOGIN`).
+   - [ ] Create a new dated validation database from `template0` (`ENCODING 'UTF8'`).
+   - [ ] Restore `schema.sql` with `-U supabase_admin -v ON_ERROR_STOP=1 --single-transaction`.
+   - [ ] Restore `data.sql` with `-U supabase_admin -v ON_ERROR_STOP=1 --single-transaction`.
+   - [ ] Reconcile every `COPY` relation count against `SELECT COUNT(*)` (`mismatches = 0`).
+
+4. **Remaining blockers before production migration:**
+   - Render's live `DATABASE_URL` username/role is still `UNKNOWN` directly from Render.
+   - Fresh pre-migration production backup (`2026-12-30`) has not yet been taken.
+   - Four pending migrations (`20261208000001` through `20261209000003`) are not yet applied to production.
 
 ### 2. Application compatibility summary
 - **Currently deployed Render version (`origin/main` at `4bae6bc`):** **Compatible** with all four migrations. `origin/main` does not reference `pending_admin_approval` or `execution_claim_id`, writes only `pending`/`in_progress`/`completed`/`failed`/`cancelled`, and uses explicit column lists on `INSERT`.
