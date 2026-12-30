@@ -69,3 +69,81 @@ Apply the four missing migrations in filename order against production Supabase 
 
 ### Final recommendation
 **NO-GO** — Do not deploy `feature/report-approval-workflow` to production until migrations `20261208000001` through `20261209000003` are applied and verified in production Supabase.
+
+---
+
+## Production Migration Execution & Compatibility Plan (Not Executed)
+
+### 1. Pre-migration checks: Render role & fresh backup
+1. **Verify Render's actual PostgreSQL runtime role safely (without exposing secrets):**
+   - In Render Dashboard → Service → **Environment**, confirm `DATABASE_URL` uses the Supabase Transaction/Session Pooler (`postgres.<project-ref>`), matching `postgres` (`rolbypassrls = true`).
+   - Optionally inspect `pg_stat_activity` in Supabase SQL Editor (`SELECT usename, application_name, state FROM pg_stat_activity WHERE datname = current_database();`) while Render is warm (`GET /api/health`) to confirm the live Render pooler connection uses `usename = 'postgres'`.
+   - Note: `https://inspectra-technologies.onrender.com/api/health` does not expose `current_user` (and timed out at 10s on cold start), so Render's live runtime role remains **UNKNOWN** until confirmed via Render env vars or warm `pg_stat_activity`.
+2. **Obtain a fresh production backup & validate rollback/recovery before any DDL:**
+   - Capture a fresh logical backup (`pg_dump` schema + data) or Supabase Dashboard PITR/snapshot **immediately prior** to applying migrations, storing the dump outside the repository in a read-only backup folder.
+   - Verify the existing `inspectra-pg1712-backup-validation` Docker container can restore the fresh dump cleanly if needed, or prepare targeted reverse-DDL rollback statements (see each migration below).
+
+### 2. Application compatibility summary
+- **Currently deployed Render version (`origin/main` at `4bae6bc`):** **Compatible** with all four migrations. `origin/main` does not reference `pending_admin_approval` or `execution_claim_id`, writes only `pending`/`in_progress`/`completed`/`failed`/`cancelled`, and uses explicit column lists on `INSERT`.
+- **Target branch (`feature/report-approval-workflow`):** **Incompatible** with current production until all four migrations are applied. `server/audit.mjs`, `server/routes/admin.mjs`, and `server/routes/customer.mjs` require `pending_admin_approval`, `audit_in_progress`, `audit_failed`, `rejected`, and `execution_claim_id`.
+- **Deployment sequence:** Take fresh backup → Apply migrations 1–4 in order → Run verification queries → Deploy `feature/report-approval-workflow`.
+
+### 3. Detailed per-migration plan (strict execution order)
+
+#### Step 1: `20261208000001_audit_request_approval_workflow.sql`
+- **Exact SQL changes:**
+  - `ALTER TABLE public.audit_requests DROP CONSTRAINT IF EXISTS audit_requests_status_check;`
+  - `ALTER TABLE public.audit_requests ADD CONSTRAINT audit_requests_status_check CHECK (status IN ('pending', 'pending_admin_approval', 'in_progress', 'audit_in_progress', 'running', 'completed', 'failed', 'audit_failed', 'rejected', 'cancelled'));`
+  - `CREATE INDEX IF NOT EXISTS idx_audit_requests_pending_admin_approval ON public.audit_requests (requested_at) WHERE status = 'pending_admin_approval';`
+- **Preconditions:** Existing `audit_requests.status` values must be a subset of the new list (verified in production: `3 completed`, `1 failed`).
+- **Potential failure scenarios:** Lock timeout if long-running queries hold `ACCESS SHARE` on `audit_requests` during `ALTER TABLE`.
+- **Data impact:** Zero row modifications; existing rows keep their current statuses.
+- **Application compatibility:** Backward-compatible with `origin/main` and required by `feature/report-approval-workflow`.
+- **Verification query:**
+  ```sql
+  SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'public.audit_requests'::regclass AND conname = 'audit_requests_status_check';
+  SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'audit_requests' AND indexname = 'idx_audit_requests_pending_admin_approval';
+  ```
+- **Rollback / recovery:** `DROP INDEX IF EXISTS public.idx_audit_requests_pending_admin_approval;` and restore original `CHECK (status IN ('pending','in_progress','completed','failed','cancelled'))` (only if no rows use the new statuses).
+
+#### Step 2: `20261209000001_audit_requests_update_admin_only.sql`
+- **Exact SQL changes:**
+  - `DROP POLICY IF EXISTS "audit_requests_update" ON public.audit_requests;`
+  - `CREATE POLICY "audit_requests_update" ON public.audit_requests FOR UPDATE TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());`
+- **Preconditions:** `public.is_admin()` exists (verified `true`).
+- **Potential failure scenarios:** None expected; brief metadata lock on `audit_requests`.
+- **Data impact:** None (RLS policy change only).
+- **Application compatibility:** Compatible with `origin/main` and `feature/report-approval-workflow`; Express connects as `postgres` (`BYPASSRLS`), and `authenticated` table privileges remain revoked.
+- **Verification query:**
+  ```sql
+  SELECT policyname, cmd, roles, qual, with_check FROM pg_policies WHERE tablename = 'audit_requests' AND policyname = 'audit_requests_update';
+  ```
+- **Rollback / recovery:** Recreate `audit_requests_update` with `USING (public.is_admin() OR public.is_staff()) WITH CHECK (public.is_admin() OR public.is_staff())`.
+
+#### Step 3: `20261209000002_unique_active_audit_request_per_website.sql`
+- **Exact SQL changes:**
+  - Pre-check `DO $$ ... RAISE EXCEPTION` if any `website_id` has `COUNT(*) > 1` for `status IN ('pending', 'pending_admin_approval', 'in_progress', 'audit_in_progress', 'running')`.
+  - `CREATE UNIQUE INDEX IF NOT EXISTS idx_audit_requests_one_active_per_website ON public.audit_requests (website_id) WHERE status IN ('pending', 'pending_admin_approval', 'in_progress', 'audit_in_progress', 'running');`
+- **Preconditions:** `0` duplicate active requests per website (verified in production: `dup_sites = 0`). Must run **after** `20261208000001` (or with valid statuses).
+- **Potential failure scenarios:** Fails cleanly with an explicit exception if a new duplicate active request is inserted between preflight and execution.
+- **Data impact:** None; enforces uniqueness at the index level.
+- **Application compatibility:** Compatible with `origin/main` and required by `feature/report-approval-workflow`.
+- **Verification query:**
+  ```sql
+  SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'audit_requests' AND indexname = 'idx_audit_requests_one_active_per_website';
+  ```
+- **Rollback / recovery:** `DROP INDEX IF EXISTS public.idx_audit_requests_one_active_per_website;`.
+
+#### Step 4: `20261209000003_audit_request_execution_claim.sql`
+- **Exact SQL changes:**
+  - `ALTER TABLE public.audit_requests ADD COLUMN IF NOT EXISTS execution_claim_id UUID;`
+- **Preconditions:** `public.audit_requests` exists.
+- **Potential failure scenarios:** Brief `ACCESS EXCLUSIVE` lock during `ALTER TABLE`.
+- **Data impact:** Adds nullable `UUID` column (`NULL` for all 4 existing rows; instant metadata-only operation in PostgreSQL 17).
+- **Application compatibility:** Backward-compatible with `origin/main` (ignored by existing queries) and required by `feature/report-approval-workflow` worker claim/recovery logic.
+- **Verification query:**
+  ```sql
+  SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'audit_requests' AND column_name = 'execution_claim_id';
+  ```
+- **Rollback / recovery:** `ALTER TABLE public.audit_requests DROP COLUMN IF EXISTS execution_claim_id;` (only if `feature/report-approval-workflow` is not active).
+
