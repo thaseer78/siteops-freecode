@@ -81,6 +81,21 @@ Tested in a **new** isolated database `inspectra_backup_validation_reconcile_202
   - **Event trigger check:** `CREATE TABLE public._tmp_rls_trigger_check` (rolled back) automatically triggered `ensure_rls` -> `public.rls_auto_enable()` and set `relrowsecurity = true`.
 - **Security impact:** Zero superuser escalation, zero RLS weakening, and zero privileges granted to `PUBLIC`, `anon`, or `authenticated`.
 
+### Express API validation against reconciled restore (`inspectra_backup_validation_api_20261230`)
+Tested the Express API (`server/index.mjs`, running as `postgres` with `rolsuper = f`) inside an ephemeral Node `v26.13.1` container attached to `inspectra-pg1712-backup-validation-net` against a **new** isolated database `inspectra_backup_validation_api_20261230` (leaving `inspectra_backup_validation_custom_20261230` and `inspectra_backup_validation_reconcile_20261230` untouched) with only the 3 minimum `GRANT` statements applied:
+1. **Before applying the 4 pending migrations (exact Dec 30 production schema):**
+   - `initDb()` and `bootstrapAdmin()` succeeded as `postgres`.
+   - Server startup failed at `recoverStaleAuditRequests()` (`server/routes/customer.mjs:275`) with PostgreSQL `42703`: `error: column "execution_claim_id" does not exist` — confirming `feature/report-approval-workflow` cannot boot against the current unmigrated production schema.
+2. **After applying the 4 pending migrations (`20261208000001`–`20261209000003`) inside `inspectra_backup_validation_api_20261230` only (`6/6` passed, `0` failed):**
+   - `GET /api/health` (`200`, `ok: true`, `db: 'postgres'`)
+   - `POST /api/auth/register` (`201`, immediate activation, `email_verified: false`)
+   - `POST /api/auth/login` + `GET /api/auth/me` + `GET /api/dashboard` (`200`)
+   - `POST`/`PATCH`/`DELETE /api/websites` + `pending_admin_approval` `audit_requests` insert with `execution_claim_id` + `idx_audit_requests_one_active_per_website` enforcement + `GET /api/audits` (`200`)
+   - `POST /api/auth/admin/login` + `GET /api/admin/overview` + `GET /api/admin/reports` + `GET /api/admin/reports/:id/pdf` (`%PDF-`) + customer RBAC (`403` on `/api/admin/overview`, `404` on other customer's report)
+   - `public.check_and_consume_audit_rate_limit(...)` RPC as `postgres`
+   - `17/17` `public` tables retained `relrowsecurity = true`, and `ensure_rls` event trigger fired (`relrowsecurity = t`).
+   - *Not tested in isolated Docker:* Live Google PageSpeed Insights / Resend outbound calls (blocked by `internal=true` isolated network, as intended).
+
 ## Production database verification (read-only)
 
 Read-only inspection was executed inside `BEGIN READ ONLY` ... `ROLLBACK` against the configured Supabase Transaction Pooler (`aws-1-ap-northeast-2.pooler.supabase.com:6543/postgres`) on PostgreSQL `17.12`.
