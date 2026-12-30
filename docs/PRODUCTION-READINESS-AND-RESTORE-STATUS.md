@@ -101,12 +101,13 @@ Tested the Express API (`server/index.mjs`, running as `postgres` with `rolsuper
 Read-only inspection was executed inside `BEGIN READ ONLY` ... `ROLLBACK` against the configured Supabase Transaction Pooler (`aws-1-ap-northeast-2.pooler.supabase.com:6543/postgres`) on PostgreSQL `17.12`.
 
 ### Database role & permissions
-- **Configured pooler role (local `.env`):** `postgres` (`rolsuper=false`, `rolbypassrls=true`, `rolcreaterole=true`, `rolcreatedb=true`, `rolcanlogin=true`).
-- **Grants verified for `postgres`:** `SELECT, INSERT, UPDATE, DELETE, REFERENCES, TRIGGER, TRUNCATE` on `public.users`, `public.websites`, `public.audit_requests`, `public.audit_reports`, and `public.audit_rate_limits`; `EXECUTE` on `public.check_and_consume_audit_rate_limit`.
+- **Configured pooler role (local `.env`):** `postgres.<project-ref>` (`aws-1-ap-northeast-2.pooler.supabase.com:6543`), which resolved on PostgreSQL `17.12` to `current_user = postgres`, `session_user = postgres` (`rolsuper=false`, `rolbypassrls=true`, `rolcreaterole=true`, `rolcreatedb=true`, `rolcanlogin=true`).
+- **Grants verified for `postgres` (read-only production inspection):** `SELECT, INSERT, UPDATE, DELETE, REFERENCES, TRIGGER, TRUNCATE` on `public.users`, `public.websites`, `public.audit_requests`, `public.audit_reports`, and `public.audit_rate_limits`; `EXECUTE` on `public.check_and_consume_audit_rate_limit`.
 - **Render live runtime identity & evidence:**
   - `GET https://inspectra-technologies.onrender.com/api/health` returned `200 OK` (`{"ok":true,"service":"inspectra-api","version":"2.0.0","db_driver":"postgres","db":"postgres","sandbox_email":true,"time":"2026-12-30T16:20:21.536Z"}`), confirming Render's live API connects to PostgreSQL.
-  - **Configured Render `DATABASE_URL` username:** `UNKNOWN` (no `render` CLI or `RENDER_*` API key is present in this workspace, so Render Dashboard → Environment cannot be read programmatically).
-  - **Render-originated PostgreSQL identity (`current_user`, `session_user`, `current_database()`, `server_version`):** `UNKNOWN` (`/api/health` does not expose SQL role/session fields, and Render Shell was not accessible from this environment).
+  - **Configured Render `DATABASE_URL` (confirmed via Render Dashboard → Environment):** username `postgres.vlexscigakmhdgnlznzt`, project ref `vlexscigakmhdgnlznzt`, pooler `aws-1-ap-northeast-2.pooler.supabase.com:6543` — matching the exact pooler host, port, project ref, and username tested in local read-only verification.
+  - **Important distinction:** A matching `DATABASE_URL` username in Render Dashboard does **not** by itself prove Render's live `current_user`, `session_user`, or effective privileges through Supavisor without executing a query from the Render process (e.g. via Render Shell). However, local read-only queries over the identical pooler endpoint (`aws-1-ap-northeast-2.pooler.supabase.com:6543`) and user (`postgres.vlexscigakmhdgnlznzt`) safely established `postgres`'s effective privileges (`rolbypassrls=true` + full DML + RPC `EXECUTE`) without modifying data or schema.
+  - **Render-originated SQL identity (`current_user`, `session_user`, `current_database()`, `server_version`):** `UNKNOWN` directly from Render (`/api/health` does not expose SQL fields and Render Shell has not been run).
   - **Exact read-only check for Render Shell (run in Render Dashboard → Service → Shell without printing `DATABASE_URL`):**
     ```bash
     node -e "import('pg').then(async ({default:pg})=>{const p=new pg.Pool({connectionString:process.env.DATABASE_URL,ssl:{rejectUnauthorized:false}});const r=await p.query(\"SELECT current_user, session_user, current_database(), current_setting('server_version') AS server_version\");console.log(r.rows[0]);await p.end();})"
@@ -198,9 +199,9 @@ Apply the four missing migrations in filename order against production Supabase 
    - [ ] Reconcile every `COPY` relation count against `SELECT COUNT(*)` (`mismatches = 0`).
 
 4. **Remaining blockers before production migration:**
-   - Render's live `DATABASE_URL` username/role is still `UNKNOWN` directly from Render.
-   - Fresh pre-migration production backup (`2026-12-30`) has not yet been taken.
-   - Four pending migrations (`20261208000001` through `20261209000003`) are not yet applied to production.
+   - Render's configured `DATABASE_URL` username (`postgres.vlexscigakmhdgnlznzt`) and pooler (`aws-1-ap-northeast-2.pooler.supabase.com:6543`) are now confirmed, though Render-originated `current_user`/`session_user` remains unexecuted in Render Shell.
+   - Fresh pre-migration production backup (`2026-12-30`) has been captured, and custom-archive restore + minimum-privilege reconciliation + isolated Express API verification passed after applying the 4 pending migrations in the isolated DB.
+   - Four pending migrations (`20261208000001` through `20261209000003`) are not yet applied to production (hard **NO-GO** blocker).
 
 ### 2. Application compatibility summary
 - **Currently deployed Render version (`origin/main` at `4bae6bc`):** **Compatible** with all four migrations. `origin/main` does not reference `pending_admin_approval` or `execution_claim_id`, writes only `pending`/`in_progress`/`completed`/`failed`/`cancelled`, and uses explicit column lists on `INSERT`.
