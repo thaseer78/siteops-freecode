@@ -47,8 +47,23 @@ The December 30, 2026 production backup (`C:\InspectraBackups\2026-12-30`) was t
 - **Comparison against December 12 backup:**
   - The December 12 `schema.sql` was dumped without ownership statements (`Owner: -`), so `public.rls_auto_enable()` remained owned by `supabase_admin` (`rolsuper = true`) and `CREATE EVENT TRIGGER ensure_rls` succeeded.
   - The December 30 `schema.sql` was dumped **with** `OWNER TO` statements (`pg_dump --schema-only --no-publications --no-subscriptions`): line `1104` sets `ALTER FUNCTION public.rls_auto_enable() OWNER TO postgres;` (`rolsuper = false` in Supabase Postgres), and line `10030-10032` then executes `CREATE EVENT TRIGGER ensure_rls` as `supabase_admin` (`rolsuper = true`) *before* line `10035` (`ALTER EVENT TRIGGER ensure_rls OWNER TO postgres;`).
-- **Production impact:** None (`inspectra_backup_validation_fresh_20261230` rolled back cleanly; production and December 12 backup/database untouched).
-- **Action required before re-validating December 30 backup:** Re-dump `schema.sql` with `--no-owner` (matching the working December 12 dump format) or restore using `backup.dump` / an explicit non-superuser `SET ROLE postgres` wrapper around `ensure_rls`, then re-run isolated validation to `451/451` rows before any production migration.
+- **Production impact:** None (`inspectra_backup_validation_fresh_20261230` rolled back cleanly; `public_tables = 0`, `ensure_rls = 0 rows`; production and December 12 backup/database untouched).
+
+### Successful isolated custom-archive restore (`inspectra_backup_validation_custom_20261230`)
+To resolve the event-trigger ownership conflict without modifying cluster roles or the original backup files, `backup.dump` was inspected (`pg_restore -l`: `416; FUNCTION public rls_auto_enable() postgres`, `3701; EVENT TRIGGER - ensure_rls postgres`) and restored into a new database `inspectra_backup_validation_custom_20261230` (created from `template0`) using `--no-owner`:
+
+| Step | Command / Flags | Result |
+| --- | --- | --- |
+| Schema restore | `pg_restore -U supabase_admin -d inspectra_backup_validation_custom_20261230 --schema-only --no-owner --single-transaction --exit-on-error /restore-2026-12-30/backup.dump` | **Successful** (`SCHEMA_RESTORE_EXIT=0`) |
+| Data restore (without `--disable-triggers`) | `pg_restore ... --data-only --no-owner --single-transaction --exit-on-error` | **Failed** (`DATA_RESTORE_EXIT=1`: `audit_reports` precedes `audit_requests` alphabetically, triggering `audit_reports_audit_request_id_fkey`) |
+| Data restore (with `--disable-triggers`) | `pg_restore -U supabase_admin -d inspectra_backup_validation_custom_20261230 --data-only --disable-triggers --no-owner --single-transaction --exit-on-error /restore-2026-12-30/backup.dump` | **Successful** (`DATA_RESTORE_EXIT=0`) |
+| Relation & row reconciliation | All `57` `COPY` relations checked via `SELECT COUNT(*)` | **57/57 reconciled, `451/451` rows, `0` mismatches** |
+| RLS verification | `pg_class.relrowsecurity` on `public` tables | `17/17` `public` tables have RLS enabled |
+
+- **Ownership before vs. after `--no-owner` restore:**
+  - **In archive (`backup.dump`):** `rls_auto_enable()` and `ensure_rls` are listed with owner `postgres`, and `public.*` tables are owned by `postgres`.
+  - **After `--no-owner` restore as `supabase_admin`:** Both `public.rls_auto_enable()` (`prosecdef = t`) and `ensure_rls` (`evtenabled = O`) are owned by `supabase_admin` (`rolsuper = t`), avoiding the event-trigger superuser conflict.
+  - **Important privilege limitation discovered:** Because `--no-owner` leaves `public.*` tables owned by `supabase_admin` and `20261204000001` revokes `PUBLIC`/`anon`/`authenticated` privileges, `postgres` (`rolsuper = f`) retains `SELECT` only (via `pg_read_all_data`) and has `INSERT = f, UPDATE = f, DELETE = f` on `public.audit_reports`. For Express (`postgres` role) to write to a `--no-owner`-restored database, post-restore privilege/ownership reconciliation is required (`GRANT ALL ON ALL TABLES, SEQUENCES, FUNCTIONS IN SCHEMA public TO postgres;` or reassigning `public` tables/sequences/non-event-trigger functions to `postgres` while keeping `rls_auto_enable()` and `ensure_rls` owned by `supabase_admin`).
 
 ## Production database verification (read-only)
 
