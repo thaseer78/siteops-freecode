@@ -159,7 +159,7 @@ try {
   })
 
   await test('password reset still requires a valid reset token', async () => {
-    const r = await cust.req('POST', '/api/auth/reset-password', { token: 'invalid-token', password: 'NewPassword123!' })
+    const r = await makeClient().req('POST', '/api/auth/reset-password', { token: 'invalid-token', password: 'NewPassword123!' })
     assert.equal(r.status, 400)
   })
 

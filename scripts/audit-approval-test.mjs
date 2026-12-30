@@ -113,6 +113,7 @@ function client() {
       const response = await realFetch(`${base}${route}`, {
         method,
         headers: {
+          origin: base,
           ...(cookie ? { cookie } : {}),
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         },

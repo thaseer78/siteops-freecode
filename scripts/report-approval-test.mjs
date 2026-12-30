@@ -50,6 +50,7 @@ function makeClient() {
       const res = await realFetch(`${BASE}${route}`, {
         method,
         headers: {
+          origin: BASE,
           ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
           ...(cookie ? { cookie } : {}),
         },
