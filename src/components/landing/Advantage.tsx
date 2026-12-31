@@ -166,25 +166,24 @@ export default function Advantage() {
         <div className="grid items-center gap-12 lg:grid-cols-12 lg:gap-14">
           <div className="min-w-0 lg:col-span-6">
             <p className="mb-3 inline-flex items-center gap-2 rounded-md border border-primary-200 bg-primary-50 px-2.5 py-1 font-mono text-[11px] font-semibold uppercase tracking-[.1em] text-primary-700">
-              Operations architecture
+              What your free audit uncovers
             </p>
             <h2 className="font-display text-[32px] font-bold leading-[1.06] tracking-[-0.03em] text-ink-900 sm:text-[42px] lg:text-[46px]">
-              Building the website was the easy part.
+              See what is holding your site back — and what to fix first.
             </h2>
             <p className="mt-5 max-w-[52ch] text-[16px] leading-[1.65] text-ink-600">
-              AI builders and freelancers get you online in a weekend. Six months later the homepage takes
-              five seconds to load, images are unoptimised, meta tags are missing, and nobody on the team
-              knows what to fix — or in what order. Meanwhile every slow page quietly costs enquiries.
+              Your free first audit evaluates website performance, technical issues, SEO-related gaps, and mobile
+              usability using real Google PageSpeed Insights runs alongside HTTP security header checks.
             </p>
             <p className="mt-4 max-w-[52ch] text-[16px] leading-[1.65] text-ink-600">
-              Inspectra Technologies fills that gap with a repeatable technical operations process, custom
-              engineering and intelligent automation — not a one-time PDF.
+              Instead of vague guesses, you receive a reviewed report highlighting clear improvement opportunities
+              — and our engineering services help you implement the fixes when you are ready.
             </p>
             <a
               href="#services"
               className="group/cta mt-7 inline-flex min-h-[28px] items-center gap-2 py-1 text-[14.5px] font-bold text-primary-700 transition hover:text-primary-600"
             >
-              Explore all services <ArrowRight size={16} className="cta-arrow" />
+              See how our services help <ArrowRight size={16} className="cta-arrow" />
             </a>
           </div>
           <div className="min-w-0 lg:col-span-6">

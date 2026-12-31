@@ -30,7 +30,7 @@ const hero = await p.evaluate(() => {
   const s = document.querySelector('section')
   const h1 = s.querySelector('h1')
   const span = h1.querySelector('span')
-  const btns = [...s.querySelectorAll('a')].filter(a => /Audit my website|See how it works/.test(a.textContent))
+  const btns = [...s.querySelectorAll('a')].filter(a => /Get Your Free Website Audit|Explore services/.test(a.textContent))
   return {
     bg: getComputedStyle(s).backgroundColor,
     h1Color: getComputedStyle(h1).color,
@@ -120,7 +120,7 @@ ok('faq section is light', near(faq.bg, [244,248,253], 8), faq.bg)
 ok('faq accordions present', faq.faqs >= 5, String(faq.faqs))
 ok('faq rows use + icons', faq.plusIcons >= 5, String(faq.plusIcons))
 ok('cta card is dark', dark(faq.ctaBg), faq.ctaBg)
-ok('cta copy matches spec', /Ready to build or optimise/i.test(faq.ctaText), faq.ctaText.slice(0, 40))
+ok('cta copy matches spec', /Claim your free first website audit/i.test(faq.ctaText), faq.ctaText.slice(0, 40))
 
 // footer dark
 const foot = await p.evaluate(() => {

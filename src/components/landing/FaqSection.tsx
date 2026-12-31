@@ -105,20 +105,20 @@ export default function FaqSection() {
               <div className="relative">
                 <BrandMark className="h-11 w-11" />
                 <h3 className="mt-5 font-display text-[25px] font-bold leading-tight tracking-[-0.03em] text-[#F8FAFC]">
-                  Ready to build or optimise?
+                  Claim your free first website audit.
                 </h3>
                 <p className="mt-3 text-[14.5px] leading-relaxed text-[#CBD5E1]">
-                  Register a website for your free initial audit in under two minutes — or reach out for custom
-                  software, SaaS and AI solutions.
+                  Create your account, submit your website URL, and receive a reviewed mobile and desktop diagnostic
+                  report — or contact us for custom software, SaaS and AI engineering.
                 </p>
                 <Link
                   to="/register"
                   className="cta-pulse group/cta mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#38BDF8] px-5 py-3.5 text-[14.5px] font-bold text-[#060D1A] transition hover:bg-[#7DD3FC]"
                 >
-                  Get started <ArrowRight size={16} className="cta-arrow" />
+                  Get Your Free Website Audit <ArrowRight size={16} className="cta-arrow" />
                 </Link>
                 <p className="mt-3.5 flex items-center justify-center gap-1.5 text-[13px] text-[#94A3B8]">
-                  <CheckCircle2 size={14} className="text-[#10B981]" aria-hidden="true" /> No card required · Free initial audit
+                  <CheckCircle2 size={14} className="text-[#10B981]" aria-hidden="true" /> No card required · Free initial audit · Reviewed before delivery
                 </p>
               </div>
             </div>

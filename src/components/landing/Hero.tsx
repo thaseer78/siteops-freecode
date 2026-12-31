@@ -173,19 +173,19 @@ export default function Hero() {
           <div className="min-w-0 lg:col-span-7">
             <div className="mb-5 inline-flex items-center gap-2 rounded-md border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-3 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-[.12em] text-[#BAE6FD]">
               <span className="h-1.5 w-1.5 rounded-full bg-[#38BDF8]" />
-              Beyond Logic. Into Possibility.
+              Free First Website Audit · PageSpeed &amp; Lighthouse
             </div>
 
             <h1 className="font-display text-[42px] font-extrabold leading-[1.02] tracking-[-0.03em] text-[#F8FAFC] sm:text-[56px] lg:text-[64px]">
-              <WordRise text="Intelligent products." />
+              <WordRise text="Uncover site issues." />
               <br />
-              <WordRise text="Built to perform." startIndex={2} className="text-shimmer" />
+              <WordRise text="Built to perform." startIndex={3} className="text-shimmer" />
             </h1>
 
             <p className="mt-6 max-w-[52ch] text-[16.5px] leading-[1.65] text-[#CBD5E1] sm:text-[17.5px]">
-              Inspectra Technologies is an independent technology venture building intelligent digital products,
-              AI-powered applications, custom software, and website operations for businesses in India and
-              worldwide.
+              Start with a free first website audit from Inspectra Technologies. We measure your mobile and desktop
+              performance, SEO, usability, and technical health, then deliver a reviewed diagnostic report with
+              prioritised improvements.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3.5">
@@ -196,14 +196,14 @@ export default function Hero() {
                 onPointerLeave={primary.onPointerLeave}
                 className="cta-pulse magnetic group/cta inline-flex items-center gap-2 rounded-lg bg-[#38BDF8] px-6 py-3.5 text-[14.5px] font-bold text-[#060D1A] shadow-sm transition hover:bg-[#7DD3FC]"
               >
-                Audit my website
+                Get Your Free Website Audit
                 <ArrowRight size={16} className="cta-arrow" />
               </Link>
               <a
-                href="#how"
+                href="#services"
                 className="group/cta inline-flex items-center gap-2 rounded-lg border border-white/[.16] bg-white/[.04] px-6 py-3.5 text-[14.5px] font-semibold text-[#F8FAFC] backdrop-blur-sm transition hover:border-[#38BDF8]/50 hover:bg-white/[.08]"
               >
-                See how it works
+                Explore services
                 <ArrowRight size={16} className="cta-arrow" />
               </a>
             </div>
@@ -211,8 +211,8 @@ export default function Hero() {
             <ul className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2.5 text-[13.5px] text-[#CBD5E1]">
               {[
                 'Free first audit',
-                'Your data stays yours',
-                'Real PageSpeed measurements',
+                'Mobile & desktop Lighthouse',
+                'No card required',
               ].map((text) => (
                 <li key={text} className="inline-flex items-center gap-2">
                   <CheckCircle2 size={15} className="shrink-0 text-[#10B981]" aria-hidden="true" /> {text}

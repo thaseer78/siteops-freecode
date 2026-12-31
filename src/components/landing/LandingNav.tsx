@@ -119,7 +119,7 @@ export default function LandingNav() {
                   to="/register"
                   className="inline-flex items-center gap-1.5 rounded-lg bg-[#38BDF8] px-4 py-2 text-[13.5px] font-semibold text-[#060D1A] transition hover:bg-[#7DD3FC] sm:px-5"
                 >
-                  Start free <ArrowRight size={15} />
+                  Start free audit <ArrowRight size={15} />
                 </Link>
                 <button
                   ref={triggerRef}
@@ -203,7 +203,7 @@ export default function LandingNav() {
                     onClick={() => setOpen(false)}
                     className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#38BDF8] px-4 py-3 text-[14.5px] font-semibold text-[#060D1A] transition hover:bg-[#7DD3FC]"
                   >
-                    Start free <ArrowRight size={15} />
+                    Start free audit <ArrowRight size={15} />
                   </Link>
                 </div>
               )}

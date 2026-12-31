@@ -25,47 +25,47 @@ export const featureCards: FeatureCard[] = [
   {
     icon: ScanLine,
     title: 'Website audit & diagnostics',
-    body: 'Mobile and desktop Lighthouse runs, with every score traceable to Google PageSpeed Insights.',
+    body: 'Your free first audit runs mobile and desktop Lighthouse diagnostics via Google PageSpeed Insights so every score is verifiable.',
     span: 'wide',
   },
   {
     icon: Lock,
-    title: 'Security checks',
-    body: 'Header, transport and trust-signal checks — reported honestly, without claiming a certification we do not hold.',
+    title: 'Technical & header checks',
+    body: 'HTTPS, security header, and best-practice checks reported accurately — without claiming certifications we do not hold.',
   },
   {
     icon: Zap,
-    title: 'Performance boost',
-    body: 'Fixes ranked by impact, so the first hour of engineering time recovers the most speed.',
+    title: 'Performance optimisation',
+    body: 'We turn audit bottlenecks into ranked engineering fixes for page speed, image weight, and render-blocking assets.',
   },
   {
     icon: Server,
     title: 'Web apps, AI & custom software',
-    body: 'Full-stack web applications, AI-powered automation, SaaS products and ongoing technical operations.',
+    body: 'Need deeper work beyond your audit? We build full-stack web apps, AI-powered automation, SaaS platforms, and custom software.',
     span: 'wide',
   },
   {
     icon: Search,
-    title: 'SEO diagnostics',
-    body: 'Missing meta descriptions, crawl blockers and indexability problems that quietly cost you enquiries.',
+    title: 'SEO & mobile usability',
+    body: 'Surface missing metadata, crawlability gaps, accessibility issues, and mobile layout friction flagged in your audit.',
   },
   {
     icon: Wrench,
-    title: 'Repairs & optimisation',
-    body: 'Our engineers fix what the audit finds: image weight, render-blocking assets, layout shift and broken metadata.',
+    title: 'Repairs & ongoing maintenance',
+    body: 'Hand the audit findings to your team, or work with our engineers to implement fixes and monitor future releases.',
   },
   {
     icon: FileText,
-    title: 'Report history',
-    body: 'Every audit is archived, so you can compare scores over time and prove the impact of each round of fixes.',
+    title: 'Reviewed PDF report history',
+    body: 'Every approved audit is archived in your portal as a branded PDF so you can compare progress across iterations.',
   },
 ]
 
 export const steps = [
-  { n: 1, title: 'Sign up', body: 'Create your Inspectra Technologies account in under a minute. No card and no code access needed.' },
-  { n: 2, title: 'Add your website', body: 'Drop in the URL your business runs on. No DNS changes required.' },
-  { n: 3, title: 'Get your report', body: 'Mobile and desktop scores, measured metrics and prioritised fixes.' },
-  { n: 4, title: 'Fix & scale', body: 'Work through the list, re-audit, or partner with us for ongoing engineering and AI automation.' },
+  { n: 1, title: 'Create your account', body: 'Register in under a minute with no card required to claim your free initial website audit.' },
+  { n: 2, title: 'Submit your website', body: 'Add your website URL in the customer portal and submit an audit request — no DNS or code access needed.' },
+  { n: 3, title: 'Review & approval', body: 'Our team reviews your request, runs mobile and desktop diagnostics, and approves the report for your portal.' },
+  { n: 4, title: 'Fix & improve', body: 'Use the prioritised PDF findings with your developers, or partner with us for engineering and AI automation.' },
 ]
 
 export const stepHighlights = [
@@ -92,10 +92,10 @@ export interface CapabilityItem {
 }
 
 export const capabilities: CapabilityItem[] = [
-  { highlight: 'Mobile + Desktop', label: 'Dual-strategy Google PageSpeed & Lighthouse diagnostics' },
-  { highlight: 'Full Stack + AI', label: 'Web apps, AI automation, custom software & SaaS' },
-  { highlight: 'Impact Ranked', label: 'Prioritised fixes in plain language for your team' },
-  { highlight: 'Remote-First', label: 'Serving startups, SMBs & agencies in India and globally' },
+  { highlight: 'Performance', label: 'Mobile & desktop Core Web Vitals and load speed diagnostics' },
+  { highlight: 'Technical Issues', label: 'Best-practice checks, render blockers & HTTP security headers' },
+  { highlight: 'SEO & Usability', label: 'Metadata, crawlability, accessibility & mobile usability checks' },
+  { highlight: 'Action Plan', label: 'Prioritised improvement opportunities in plain language' },
 ]
 
 export const faqs = [
