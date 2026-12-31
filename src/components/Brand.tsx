@@ -81,7 +81,7 @@ export function BrandMark({ className = '' }: { className?: string }) {
  */
 export function FooterLinks() {
   return (
-    <footer className="relative overflow-hidden border-t border-[#38BDF8]/15 bg-[#060D1A] text-[#F8FAFC]">
+    <footer className="relative overflow-hidden border-t border-[#38BDF8]/15 bg-[#060D1A]/80 text-[#F8FAFC]">
       <div className="pointer-events-none absolute inset-0 spatial-grid-dark opacity-45" aria-hidden="true" />
       <div className="shell relative py-14 lg:py-16">
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-12 lg:gap-8">

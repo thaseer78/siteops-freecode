@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { useAuth, isStaff } from './lib/auth'
 import { Spinner, ToastProvider } from './components/ui'
 import { Logo } from './components/Brand'
+import AuroraSplashBackground from './components/AuroraSplashBackground'
 
 const Landing = lazy(() => import('./pages/Landing'))
 const LoginPage = lazy(() => import('./pages/auth/Login'))
@@ -102,6 +103,7 @@ function LegacyCustomerRedirect() {
 export default function App() {
   return (
     <ToastProvider>
+      <AuroraSplashBackground />
       <BrowserRouter>
         <Suspense fallback={<FullPageLoader />}>
           <Routes>

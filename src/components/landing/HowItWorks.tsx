@@ -8,7 +8,7 @@ export default function HowItWorks() {
   const litCount = reduced ? steps.length : Math.min(steps.length, Math.ceil(progress * steps.length + 0.15))
 
   return (
-    <section id="how" className="relative scroll-mt-24 overflow-hidden border-y border-[#38BDF8]/15 bg-[#060D1A] text-[#F8FAFC]">
+    <section id="how" className="relative scroll-mt-24 overflow-hidden border-y border-[#38BDF8]/15 bg-[#060D1A]/80 text-[#F8FAFC]">
       <div className="pointer-events-none absolute inset-0 spatial-grid-dark opacity-45" aria-hidden="true" />
       <div className="pointer-events-none absolute inset-0 wave-accent" aria-hidden="true" />
 

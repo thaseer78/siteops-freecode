@@ -18,7 +18,7 @@ import { FooterLinks } from '../components/Brand'
  */
 export default function Landing() {
   return (
-    <div className="landing-page min-h-screen overflow-x-hidden bg-page text-ink-900">
+    <div className="landing-page min-h-screen overflow-x-hidden text-ink-900">
       <ScrollProgress />
       <a
         href="#main"

@@ -16,7 +16,7 @@ export function AuthLayout({ children, mode = 'customer', title, subtitle }: {
   return (
     <div data-theme="light" className="relative grid min-h-screen bg-page lg:grid-cols-[1.02fr_1fr]">
       {/* Left atmospheric spatial deep-navy panel */}
-      <div className="relative hidden flex-col justify-between overflow-hidden bg-[#060D1A] p-10 text-[#F8FAFC] lg:flex">
+      <div className="relative hidden flex-col justify-between overflow-hidden bg-[#060D1A]/75 p-10 text-[#F8FAFC] lg:flex">
         <div className="pointer-events-none absolute inset-0 spatial-perspective opacity-60" aria-hidden="true" />
         <div className="pointer-events-none absolute left-1/3 top-0 h-[380px] w-[480px] -translate-x-1/2 rounded-full bg-[#2563EB]/20 blur-[120px]" aria-hidden="true" />
 

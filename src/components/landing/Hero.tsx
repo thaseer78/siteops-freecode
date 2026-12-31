@@ -162,7 +162,7 @@ function HealthPreview() {
 export default function Hero() {
   const primary = useMagnetic(4)
   return (
-    <section className="relative isolate overflow-hidden border-b border-[#38BDF8]/15 bg-[#060D1A] text-[#F8FAFC]">
+    <section className="relative isolate overflow-hidden border-b border-[#38BDF8]/15 bg-[#060D1A]/75 text-[#F8FAFC]">
       {/* Spatial perspective grid + electric-blue & ice-blue ambient light */}
       <div className="pointer-events-none absolute inset-x-0 top-0 h-[540px] spatial-perspective opacity-55" aria-hidden="true" />
       <div className="orb -left-24 -top-24 h-[380px] w-[380px] bg-[#38BDF8]/16" style={{ '--orb-duration': '24s' } as React.CSSProperties} aria-hidden="true" />
