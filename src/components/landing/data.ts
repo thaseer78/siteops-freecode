@@ -125,76 +125,6 @@ export const faqs = [
   ],
 ] as const
 
-export interface Plan {
-  name: string
-  blurb: string
-  /** Monthly price in INR. `null` means "Free" or "Custom". */
-  monthly: number | null
-  priceLabel: string
-  annualPriceLabel?: string
-  unit?: string
-  cta: string
-  ctaHref: string
-  features: string[]
-  featured?: boolean
-  note?: string
-}
-
-export const plans: Plan[] = [
-  {
-    name: 'Free',
-    blurb: 'For one site, to evaluate our diagnostic reports.',
-    monthly: null,
-    priceLabel: 'Free',
-    cta: 'Get started',
-    ctaHref: '/register',
-    features: [
-      '1 website',
-      'First audit included',
-      'Mobile and desktop audits',
-      'PDF report download',
-      'Portal access',
-    ],
-    note: 'Includes one initial audit for your first website. Additional audits require an eligible paid plan.',
-  },
-  {
-    name: 'Growth',
-    blurb: 'For a growing business or agency managing multiple sites.',
-    monthly: 4499,
-    priceLabel: '₹4,499',
-    annualPriceLabel: '₹44,990',
-    unit: '/mo',
-    cta: 'Choose plan',
-    ctaHref: 'mailto:inspectratechnologies@gmail.com?subject=Inspectra%20Technologies%20Growth%20Plan',
-    features: [
-      'Up to 5 websites',
-      '4 audits per site each month',
-      'Score trend tracking',
-      'Email report delivery',
-      'Priority fix guidance',
-      'Direct technical support',
-    ],
-    featured: true,
-    note: 'Annual billing is ₹44,990/yr (10 months billed, 2 months free). Applicable taxes, if any, are confirmed on invoice.',
-  },
-  {
-    name: 'Custom',
-    blurb: 'For teams needing end-to-end engineering, AI or managed ops.',
-    monthly: null,
-    priceLabel: 'Custom',
-    cta: 'Talk to us',
-    ctaHref: 'mailto:inspectratechnologies@gmail.com?subject=Inspectra%20Technologies%20Custom%20Operations',
-    features: [
-      'Everything in Growth',
-      'We implement the fixes',
-      'Custom web, SaaS & AI solutions',
-      'Ongoing maintenance & monitoring',
-      'Monthly operations review',
-      'Agency white-label reporting',
-    ],
-  },
-]
-
 /** Illustrative only — labelled as sample data wherever it is displayed. */
 export const sampleScores: Array<[string, number, string]> = [
   ['Performance', 94, '#10B981'],
@@ -209,7 +139,6 @@ export const footerColumns = [
     links: [
       { label: 'Services', href: '/#services' },
       { label: 'How it works', href: '/#how' },
-      { label: 'Pricing', href: '/#pricing' },
       { label: 'FAQ', href: '/#faq' },
     ],
   },

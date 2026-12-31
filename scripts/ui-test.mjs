@@ -41,7 +41,7 @@ async function shot(name) {
 await page.goto(BASE + '/', { waitUntil: 'networkidle' })
 check('landing renders hero', (await page.locator('h1').first().innerText()).includes('Built to perform'))
 check('landing has services section', await page.locator('#services').isVisible())
-check('landing shows plans', (await page.locator('#pricing').innerText()).includes('₹4,499'))
+check('landing hides pricing and keeps free audit offer', (await page.locator('#pricing').count()) === 0 && (await page.locator('body').innerText()).includes('Free first audit'))
 await shot('landing')
 
 // ── registration ───────────────────────────────────────────────────────────
@@ -55,17 +55,13 @@ await page.locator('#company').fill('Kaveri Crafts')
 await page.locator('#pw').fill('GoodPass1234')
 await page.locator('#pw2').fill('GoodPass1234')
 await page.getByRole('button', { name: /Create account/i }).click()
-await page.waitForSelector('text=Check your inbox', { timeout: 15000 })
-check('registration shows verification state', true)
-const devLink = await page.locator('input[readonly]').first().inputValue().catch(() => '')
-check('unconfigured email surfaces dev link', devLink.includes('/verify-email?token='))
+await page.waitForSelector('text=Account ready to use', { timeout: 15000 })
+check('registration activates account immediately', true)
+check('unverified status is disclosed honestly', (await page.locator('body').innerText()).includes('marked unverified'))
 await shot('register-done')
 
-// ── verification + login ───────────────────────────────────────────────────
-await page.goto(devLink)
-await page.waitForSelector('text=Sign in to continue', { timeout: 15000 })
-check('email verification succeeds', true)
-await page.getByRole('button', { name: /Sign in to continue/i }).click()
+// ── sign in ────────────────────────────────────────────────────────────────
+await page.getByRole('link', { name: /Sign in to continue/i }).click()
 await page.waitForURL('**/login**')
 await page.locator('#email').fill(`ui-${rand}@example.com`)
 await page.locator('#password').fill('GoodPass1234')

@@ -109,8 +109,8 @@ export function TermsPage() {
           body: 'Automated website audits and HTTP security header checks do not constitute penetration testing, vulnerability scanning, or formal security certification. Inspectra Technologies does not claim or issue security certifications.',
         },
         {
-          heading: 'Plans, billing & taxes',
-          body: 'The Free tier includes one initial audit for a single website. Paid plans (such as Growth at ₹4,499/month or ₹44,990/year) and custom engineering engagements are confirmed by written agreement or invoice, including any applicable taxes.',
+          heading: 'Engagements, billing & taxes',
+          body: 'Your first website audit is provided free of charge. Custom engineering, AI automation, and consulting engagements are confirmed by written agreement or invoice, including any applicable taxes.',
         },
       ]}
     />
@@ -125,12 +125,12 @@ export function RefundPage() {
       intro="How cancellations and refund requests are handled at Inspectra Technologies."
       sections={[
         {
-          heading: 'Free tier',
-          body: 'The Free tier includes one initial audit for one website at no charge. Because no payment is collected, refunds do not apply to Free-tier accounts.',
+          heading: 'Initial website audits',
+          body: 'Your first website audit is provided at no charge. Because no payment is collected, refunds do not apply to complimentary initial audits.',
         },
         {
-          heading: 'Paid subscriptions & services',
-          body: 'If an automated audit on a paid plan fails to complete due to a platform error on our side and cannot be re-run, we will credit or refund the affected cycle upon review. Custom engineering, AI, and consulting milestones are governed by the terms agreed in your project proposal.',
+          heading: 'Custom engineering & services',
+          body: 'Custom engineering, AI, and consulting milestones are governed by the terms agreed in your project proposal. If an agreed service deliverable fails due to a platform error on our side, we will review and resolve or credit it promptly.',
         },
         {
           heading: 'How to request a cancellation or refund',
@@ -170,11 +170,11 @@ export function ContactPage() {
     <InfoPage
       eyebrow="Support"
       title="Contact Inspectra Technologies"
-      intro="Questions about a website audit, paid plan, custom software project, or AI solution."
+      intro="Questions about a website audit, custom software project, or AI solution."
       sections={[
         {
           heading: 'Official email',
-          body: 'Reach us directly at inspectratechnologies@gmail.com for product support, Growth or Custom plan enquiries, custom software development, and partnership requests.',
+          body: 'Reach us directly at inspectratechnologies@gmail.com for product support, website audit enquiries, custom software development, and partnership requests.',
         },
         {
           heading: 'Operating model',

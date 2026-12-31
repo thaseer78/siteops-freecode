@@ -1,6 +1,6 @@
 /**
  * Landing behaviour regression: FAQ accordion, nav hrefs, CTA destinations,
- * the pricing toggle and the mobile drawer. Complements layout-check.mjs
+ * pricing removal and the mobile drawer. Complements layout-check.mjs
  * (geometry) and a11y-check.mjs (contrast/type sizes).
  */
 import { chromium } from 'playwright-core'
@@ -62,30 +62,18 @@ const closedH = await page.evaluate((id) => Math.round(document.getElementById(i
 ok('clicking again collapses it', closedH < 4, `${closedH}px`)
 
 /* ── Nav hrefs & CTAs ── */
-for (const [label, id] of [['Services', '#services'], ['Features', '#features'], ['How it works', '#how'], ['Pricing', '#pricing'], ['FAQ', '#faq']]) {
+for (const [label, id] of [['Services', '#services'], ['Features', '#features'], ['How it works', '#how'], ['FAQ', '#faq']]) {
   ok(`nav "${label}" targets ${id}`, (await page.locator(`header a[href="${id}"]`).count()) > 0)
 }
 ok('Sign in links to /login', (await page.locator('header a[href="/login"]').count()) > 0)
 ok('Start free links to /register', (await page.locator('header a[href="/register"]').count()) > 0)
 
-/* ── Pricing toggle ── */
-const monthly = page.getByRole('button', { name: /^Monthly/ })
-const annual = page.getByRole('button', { name: /^Annual/ })
-ok('monthly pressed by default', (await monthly.getAttribute('aria-pressed')) === 'true')
-ok('monthly shows ₹4,499', (await page.locator('#pricing').innerText()).includes('₹4,499'))
-await annual.click()
-await page.waitForTimeout(350)
-ok('annual pressed after click', (await annual.getAttribute('aria-pressed')) === 'true')
-const annualText = await page.locator('#pricing').innerText()
-ok('annual shows ₹44,990 (10 months billed)', annualText.includes('₹44,990') && !annualText.includes('₹4,499'))
-await monthly.click()
-await page.waitForTimeout(350)
-ok('switching back restores ₹4,499', (await page.locator('#pricing').innerText()).includes('₹4,499'))
-
-/* ── Pricing CTAs ── */
-const pricingText = await page.locator('#pricing').innerText()
-ok('Custom plan CTA is "Talk to us"', /Talk to us/i.test(pricingText))
-ok('Free plan is labelled Free', /Free/.test(pricingText))
+/* ── Pricing removed & free audit offer preserved ── */
+ok('no #pricing section exists', (await page.locator('#pricing').count()) === 0)
+ok('no Pricing nav or footer link exists', (await page.locator('a[href*="#pricing"]').count()) === 0)
+const bodyText = await page.locator('body').innerText()
+ok('free website audit messaging remains', /Free first audit/i.test(bodyText) && /free initial audit/i.test(bodyText))
+ok('no stale pricing amounts on landing page', !/₹4,499|₹44,990/.test(bodyText))
 
 /* ── Footer ── */
 const footer = await page.locator('footer').innerText()

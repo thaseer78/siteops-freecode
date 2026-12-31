@@ -58,7 +58,7 @@ const drawer = await m.evaluate(() => {
 ok('drawer exists with role=dialog', drawer.exists && drawer.role === 'dialog', drawer.role)
 ok('drawer is modal + labelled', drawer.modal === 'true' && !!drawer.label, `${drawer.modal} ${drawer.label}`)
 ok('drawer slid into view', drawer.open === 'true' && (drawer.transformed === 'none' || drawer.transformed === 'matrix(1, 0, 0, 1, 0, 0)'), drawer.transformed)
-ok('drawer has all section links', ['Services', 'Features', 'How it works', 'Pricing', 'FAQ'].every((l) => drawer.links.some((x) => x.includes(l))), drawer.links.join(','))
+ok('drawer has all section links without Pricing', ['Services', 'Features', 'How it works', 'FAQ'].every((l) => drawer.links.some((x) => x.includes(l))) && !drawer.links.some((x) => /Pricing/i.test(x)), drawer.links.join(','))
 ok('focus moved inside drawer', drawer.focusInside)
 ok('aria-expanded=true when open', drawer.expanded === 'true', drawer.expanded)
 ok('drawer body scroll locked', await m.evaluate(() => document.body.style.overflow === 'hidden'))
@@ -80,7 +80,7 @@ ok('background scroll restored', after.scrollUnlocked)
 /* a drawer link navigates and closes */
 await m.locator('header button[aria-controls="landing-mobile-drawer"]').click()
 await m.waitForTimeout(300)
-await m.locator('#landing-mobile-drawer a[href="#pricing"]').click()
+await m.locator('#landing-mobile-drawer a[href="#faq"]').click()
 await m.waitForTimeout(600)
 ok('drawer link closes drawer', await m.evaluate(() => !document.getElementById('landing-mobile-drawer')))
 

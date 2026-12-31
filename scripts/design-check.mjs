@@ -21,7 +21,7 @@ const nav = await p.evaluate(() => {
   return { bg: getComputedStyle(h).backgroundColor, links, ctaRadius: cta ? getComputedStyle(cta).borderRadius : 'none', ctaBg: cta ? getComputedStyle(cta).backgroundColor : 'none' }
 })
 ok('nav is deep navy', dark(nav.bg), nav.bg)
-ok('nav links match spec', ['Services','Features','Pricing','FAQ'].every(l => nav.links.some(x => x.includes(l))), nav.links.join(','))
+ok('nav links match spec without Pricing', ['Services','Features','How it works','FAQ'].every(l => nav.links.some(x => x.includes(l))) && !nav.links.some(x => /Pricing/i.test(x)), nav.links.join(','))
 ok('nav CTA is rounded', parseFloat(nav.ctaRadius) >= 6, nav.ctaRadius)
 ok('nav CTA is ice blue', near(nav.ctaBg, [56, 189, 248]), nav.ctaBg)
 
@@ -86,42 +86,17 @@ ok('how-it-works is dark', dark(how.bg), how.bg)
 ok('four numbered steps', how.steps === 4, String(how.steps))
 ok('step badges are ice blue', near(how.stepBg, [56,189,248]), how.stepBg)
 
-// pricing
-const pricing = await p.evaluate(() => {
-  const s = document.querySelector('#pricing')
-  const grid = [...s.querySelectorAll('.grid')].find((g) => g.children.length === 3 && /Growth/i.test(g.innerText))
-  const cards = grid
-    ? [...grid.children].map((w) => w.querySelector(':scope > div > div') || w.firstElementChild || w)
-    : []
-  const mid = cards.find(c => c.textContent.includes('Growth'))
-  const last = cards[cards.length - 1]
-  const midBtn = mid?.querySelector('a')
-  return {
-    bg: getComputedStyle(s).backgroundColor,
-    count: cards.length,
-    text: s.innerText,
-    midCls: mid ? mid.className : '',
-    midBefore: (() => {
-      if (!mid) return ''
-      const b = getComputedStyle(mid, '::before')
-      return b.backgroundImage || ''
-    })(),
-    midBorder: mid ? getComputedStyle(mid).borderColor : 'none',
-    midBorderW: mid ? getComputedStyle(mid).borderWidth : 'none',
-    midBg: mid ? getComputedStyle(mid).backgroundColor : 'none',
-    midBtnBg: midBtn ? getComputedStyle(midBtn).backgroundColor : 'none',
-    badge: mid ? /most popular/i.test(mid.innerText) : false,
-    thirdPrice: last ? (last.innerText.match(/₹[\d,]+|Custom/) || ['none'])[0] : 'none',
-  }
-})
-ok('pricing section is ice-blue tint', near(pricing.bg, [234,241,251], 8), pricing.bg)
-ok('three pricing cards', pricing.count === 3, String(pricing.count))
-ok('growth card carries the rotating conic border', /conic-border/.test(pricing.midCls) && /conic-gradient/.test(pricing.midBefore), `${pricing.midCls}`)
-ok('growth card has deep navy surface', near(pricing.midBg, [6,13,26], 8), pricing.midBg)
-ok('growth button is ice blue', near(pricing.midBtnBg, [56,189,248], 20), pricing.midBtnBg)
-ok('most popular badge present', pricing.badge)
-ok('growth price is ₹4,499', pricing.text.includes('₹4,499'), '')
-ok('old price gone', !pricing.text.includes('2,499'))
+// pricing removed + free audit offer preserved
+const pricingCheck = await p.evaluate(() => ({
+  hasPricingSection: !!document.querySelector('#pricing'),
+  hasPricingLink: !!document.querySelector('a[href*="#pricing"]'),
+  hasFreeAudit: /Free first audit|free initial audit/i.test(document.body.innerText),
+  hasOldPrice: /₹4,499|₹44,990|2,499/.test(document.body.innerText),
+}))
+ok('no pricing section exists', !pricingCheck.hasPricingSection)
+ok('no pricing nav or footer links exist', !pricingCheck.hasPricingLink)
+ok('free website audit messaging remains', pricingCheck.hasFreeAudit)
+ok('no stale pricing amounts on landing page', !pricingCheck.hasOldPrice)
 
 // FAQ + CTA
 const faq = await p.evaluate(() => {

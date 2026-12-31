@@ -5,7 +5,6 @@ import StatsStrip from '../components/landing/StatsStrip'
 import Advantage from '../components/landing/Advantage'
 import HowItWorks from '../components/landing/HowItWorks'
 import SocialProof from '../components/landing/SocialProof'
-import Pricing from '../components/landing/Pricing'
 import FaqSection from '../components/landing/FaqSection'
 import { FooterLinks } from '../components/Brand'
 
@@ -13,7 +12,7 @@ import { FooterLinks } from '../components/Brand'
  * Landing page.
  *
  * Section order: nav → hero → stats → advantage/features → how it works →
- * sample report → pricing → FAQ + CTA → footer.
+ * sample report → FAQ + CTA → footer.
  * All motion is CSS + IntersectionObserver (see components/landing/motion.tsx)
  * and collapses to a static page under `prefers-reduced-motion`.
  */
@@ -34,7 +33,6 @@ export default function Landing() {
         <Advantage />
         <HowItWorks />
         <SocialProof />
-        <Pricing />
         <FaqSection />
       </main>
       <FooterLinks />

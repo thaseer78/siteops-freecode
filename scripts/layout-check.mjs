@@ -78,11 +78,13 @@ async function probe(width, height) {
     const cards = svc ? [...svc.children].map(rect) : []
     const rows = [...new Set(cards.map((r) => Math.round(r.top)))]
 
-    // Pricing: the grid whose children are the three plan cards.
-    const tierGrid = [...document.querySelectorAll('#pricing .grid')].find((g) => g.children.length === 3)
-    const tiers = tierGrid ? [...tierGrid.children].map(rect) : []
-
+    const sampleReport = document.querySelector('#sample-report')
     const faqGrid = document.querySelector('#faq .grid')
+    const faqSection = document.querySelector('#faq')
+    const sampleToFaqGap =
+      sampleReport && faqSection
+        ? Math.round(faqSection.getBoundingClientRect().top - sampleReport.getBoundingClientRect().bottom)
+        : null
     const howSection = document.querySelector('#how')
     const stepLists = howSection ? howSection.querySelectorAll('ol') : []
 
@@ -100,16 +102,14 @@ async function probe(width, height) {
       bentoRows: rows.length,
       rowTops: rows,
       widestCard: cards.length ? Math.max(...cards.map((r) => Math.round(r.width))) : 0,
-      tierCols: tierGrid ? cols(cs(tierGrid).gridTemplateColumns) : 0,
-      tierCount: tiers.length,
-      tierTops: tiers.map((r) => Math.round(r.top)),
-      tierBottoms: tiers.map((r) => Math.round(r.bottom)),
+      hasPricingSection: !!document.querySelector('#pricing'),
+      hasPricingLink: !!document.querySelector('a[href*="#pricing"]'),
+      hasFreeAuditCopy: /Free first audit|free initial audit/i.test(document.body.innerText),
+      sampleToFaqGap,
       faqCols: faqGrid ? cols(cs(faqGrid).gridTemplateColumns) : 0,
       faqKids: faqGrid ? faqGrid.children.length : 0,
       stepLists: stepLists.length,
       footerCols: footerGrid ? cols(cs(footerGrid).gridTemplateColumns) : 0,
-      price4499: document.body.innerText.includes('₹4,499'),
-      plusGst: document.body.innerText.includes('Applicable taxes'),
       hamburger: (() => {
         const b = document.querySelector('header button[aria-controls="landing-mobile-drawer"]')
         return b ? cs(b).display !== 'none' : false
@@ -135,9 +135,10 @@ console.log('\n360px (mobile)')
   ok('stats are two columns', m.statsCols === 2, `cols=${m.statsCols}`)
   ok('bento is one column', m.bentoCols === 1, `cols=${m.bentoCols}`)
   ok('all seven feature cards present', m.cardCount === 7, String(m.cardCount))
-  ok('pricing stacks', m.tierCols === 1, `cols=${m.tierCols}`)
+  ok('no pricing section or links', !m.hasPricingSection && !m.hasPricingLink)
+  ok('no gap between sample report and FAQ', m.sampleToFaqGap !== null && Math.abs(m.sampleToFaqGap) <= 2, String(m.sampleToFaqGap))
   ok('hamburger replaces desktop nav', m.hamburger && !m.desktopNav)
-  ok('₹4,499 with + GST', m.price4499 && m.plusGst)
+  ok('free website audit messaging remains', m.hasFreeAuditCopy)
 }
 
 /* ── 768px: tablet ─────────────────────────────────────────────────────── */
@@ -146,7 +147,7 @@ console.log('\n768px (tablet)')
   const t = await probe(768, 1024)
   ok('no horizontal scroll', t.scrollW <= t.clientW, `${t.scrollW} > ${t.clientW}`)
   ok('bento is two columns', t.bentoCols === 2, `cols=${t.bentoCols}`)
-  ok('pricing still stacks below lg', t.tierCols <= 2, `cols=${t.tierCols}`)
+  ok('no pricing section or links', !t.hasPricingSection && !t.hasPricingLink)
 }
 
 /* ── 1024px: lg boundary ───────────────────────────────────────────────── */
@@ -157,7 +158,7 @@ console.log('\n1024px (lg boundary)')
   ok('hero is a 12-col split', lg.heroCols === 12 && lg.heroSplit, `cols=${lg.heroCols} split=${lg.heroSplit}`)
   ok('stats are four columns', lg.statsCols === 4, `cols=${lg.statsCols}`)
   ok('bento is three columns', lg.bentoCols === 3, `cols=${lg.bentoCols}`)
-  ok('pricing is three columns', lg.tierCols === 3, `cols=${lg.tierCols}`)
+  ok('no pricing section or links', !lg.hasPricingSection && !lg.hasPricingLink)
   ok('FAQ + CTA split is 12 columns', lg.faqCols === 12 && lg.faqKids === 2, `cols=${lg.faqCols} kids=${lg.faqKids}`)
   ok('desktop nav shown, no hamburger', lg.desktopNav && !lg.hamburger)
 }
@@ -173,12 +174,11 @@ console.log('\n1440px (desktop)')
   ok('bento fills exactly three rows (no orphan cell)', d.bentoRows === 3, `rows=${d.bentoRows} tops=${JSON.stringify(d.rowTops)}`)
   ok('bento row 3 holds three cards', d.cardCount === 7 && d.bentoRows === 3)
   ok('some cards span two columns', d.widestCard > 0)
-  ok('pricing is three columns', d.tierCols === 3 && d.tierCount === 3, `cols=${d.tierCols}`)
-  ok('pricing cards share a row', new Set(d.tierTops).size === 1, JSON.stringify(d.tierTops))
-  ok('pricing cards are equal height', new Set(d.tierBottoms).size === 1, JSON.stringify(d.tierBottoms))
+  ok('no pricing section or links', !d.hasPricingSection && !d.hasPricingLink)
+  ok('no gap between sample report and FAQ', d.sampleToFaqGap !== null && Math.abs(d.sampleToFaqGap) <= 2, String(d.sampleToFaqGap))
   ok('FAQ stays a 7/5 split', d.faqCols === 12 && d.faqKids === 2, `cols=${d.faqCols}`)
   ok('footer is a multi-column grid', d.footerCols >= 4, `cols=${d.footerCols}`)
-  ok('₹4,499 with + GST', d.price4499 && d.plusGst)
+  ok('free website audit messaging remains', d.hasFreeAuditCopy)
 }
 
 await browser.close()
