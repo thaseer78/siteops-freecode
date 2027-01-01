@@ -208,8 +208,8 @@ export default function AdminDashboard() {
                 <h2 className="relative mt-4 font-display text-[16px] font-bold text-[#F8FAFC]">{canOperate ? 'Send Report' : 'Report delivery'}</h2>
                 <p className="relative mt-1 text-[12.5px] leading-relaxed text-[#CBD5E1]">
                   {canOperate
-                    ? 'Reports are only emailed when you send them — never automatically. Recipient address is locked to the customer record.'
-                    : 'Review delivery status and report history. Emails are only sent by administrators.'}
+                    ? 'Prepare manual report emails in your own email app for approved reports. Inspectra never sends report PDFs automatically.'
+                    : 'Review delivery status and report history. Reports are shared manually by administrators.'}
                 </p>
                 <Link to="/admin/reports" className="relative mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#38BDF8] px-4 py-2.5 text-[13.5px] font-semibold text-[#060D1A] transition hover:bg-[#7DD3FC]">
                   {canOperate ? 'Send Email' : 'View reports'} <ArrowRight size={14} />

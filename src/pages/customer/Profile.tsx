@@ -149,7 +149,7 @@ export default function ProfilePage() {
           <div className="card card-pad bg-surface2">
             <p className="text-[13px] font-semibold text-ink-900">Mobile app</p>
             <p className="mt-1 text-[12px] leading-relaxed text-ink-500">
-              The Inspectra Technologies Android and iOS app uses this same account. See <code className="rounded bg-white px-1">mobile/README.md</code> to build it.
+              The Inspectra Technologies Android and iOS app uses this same account and keeps your websites and reports in sync.
             </p>
           </div>
         </div>

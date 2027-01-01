@@ -178,13 +178,31 @@ if (ADMIN_PASSWORD) {
       emails: [],
     }),
   }))
+  let sentViaProvider = false
+  await ap.route('**/api/v1/admin/reports/ui-share-fixture/send', (route) => {
+    sentViaProvider = true
+    return route.abort()
+  })
+  await ap.route('**/api/v1/admin/reports/ui-share-fixture/pdf', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/pdf',
+    body: Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF'),
+  }))
   await ap.goto(`${BASE}/admin/reports/ui-share-fixture`, { waitUntil: 'networkidle' })
   await ap.getByRole('button', { name: 'Send Report' }).click()
-  const mailto = await ap.getByRole('link', { name: /Open email app/ }).getAttribute('href') || ''
+  await ap.waitForSelector('text=Email draft prepared — awaiting manual sending', { timeout: 10000 })
+  await ap.waitForSelector('text=PDF ready', { timeout: 10000 })
+  const mailto = await ap.getByRole('link', { name: /Open Email App/i }).getAttribute('href') || ''
   const decodedMailto = decodeURIComponent(mailto)
-  check('manual report sharing opens an email-app draft with the authenticated report URL',
-    mailto.startsWith('mailto:customer%40example.com?')
+  const hasCopyEmail = await ap.getByRole('button', { name: 'Copy Email', exact: true }).isVisible()
+  const hasDownloadPdf = await ap.getByRole('button', { name: /Download PDF/i }).isVisible()
+  check('manual report sharing opens an email-app draft with the authenticated report URL and awaits manual sending',
+    !sentViaProvider
+      && hasCopyEmail
+      && hasDownloadPdf
+      && mailto.startsWith('mailto:customer%40example.com?')
       && decodedMailto.includes(new URL('/dashboard/reports/ui-share-fixture', BASE).toString())
+      && decodedMailto.includes('Your Website Audit Report — Inspectra Technologies')
       && decodedMailto.includes('reviewed and approved by Inspectra Technologies'))
   await adminCtx.close()
 } else {

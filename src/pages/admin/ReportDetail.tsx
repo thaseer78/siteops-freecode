@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
-  ArrowLeft, CheckCircle2, Copy, Download, ExternalLink, FileText, Link2, Lock, Mail, Monitor,
+  ArrowLeft, CheckCircle2, Copy, Download, ExternalLink, FileText, Mail, Monitor,
   RefreshCw, RotateCw, Send, ShieldCheck, Smartphone, StickyNote, Wand2, XCircle,
 } from 'lucide-react'
 import { api, downloadFile } from '../../lib/api'
@@ -37,6 +37,10 @@ export default function AdminReportDetail() {
   const [rejectReason, setRejectReason] = useState('')
   const [confirmAction, setConfirmAction] = useState<'approve' | 'reject' | null>(null)
   const [shareOpen, setShareOpen] = useState(false)
+  const [pdfStatus, setPdfStatus] = useState<'preparing' | 'ready' | 'error'>('preparing')
+  const [draftStatus, setDraftStatus] = useState<string>('Email draft prepared — awaiting manual sending')
+  const [preparedPdf, setPreparedPdf] = useState<File | null>(null)
+  const [canShareFile, setCanShareFile] = useState(false)
   const canOperate = ['admin', 'super_admin'].includes(user?.role || '')
 
   const load = (quiet = false) => {
@@ -112,6 +116,75 @@ export default function AdminReportDetail() {
     } catch (e) { push({ kind: 'error', title: 'Rejection failed', body: (e as Error).message }) } finally { setBusy(null) }
   }
 
+  async function openShareModal() {
+    if (!data || !canOperate || data.report.approval_status !== 'approved') return
+    setShareOpen(true)
+    setPdfStatus('preparing')
+    setDraftStatus('Email draft prepared — awaiting manual sending')
+    setPreparedPdf(null)
+    setCanShareFile(false)
+    try {
+      const res = await fetch(`/api/v1/admin/reports/${id}/pdf`, { credentials: 'include' })
+      if (!res.ok) throw new Error('Could not retrieve the approved PDF.')
+      const rawBlob = await res.blob()
+      if (!rawBlob.size) throw new Error('Approved PDF response was empty.')
+      const pdfBlob = rawBlob.type === 'application/pdf' ? rawBlob : new Blob([rawBlob], { type: 'application/pdf' })
+      const safeName = data.enquiry.website_name.replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '')
+      const filename = safeName ? `Inspectra-${safeName}-Audit-Report.pdf` : 'Inspectra-Website-Audit-Report.pdf'
+      const file = new File([pdfBlob], filename, { type: 'application/pdf' })
+      setPreparedPdf(file)
+      setPdfStatus('ready')
+      const shareSupported =
+        typeof navigator !== 'undefined' &&
+        typeof navigator.share === 'function' &&
+        typeof navigator.canShare === 'function' &&
+        navigator.canShare({ files: [file] })
+      setCanShareFile(Boolean(shareSupported))
+    } catch (e) {
+      setPdfStatus('error')
+      push({ kind: 'error', title: 'PDF preparation failed', body: (e as Error).message })
+    }
+  }
+
+  async function shareWithAttachment() {
+    if (!preparedPdf || !canShareFile) return
+    setBusy('share')
+    try {
+      await navigator.share({
+        files: [preparedPdf],
+        title: emailSubject,
+        text: emailBody,
+      })
+      setDraftStatus('Share interface opened — awaiting manual sending')
+    } catch (e) {
+      const err = e as Error
+      if (err?.name === 'AbortError') {
+        setDraftStatus('Email draft prepared — awaiting manual sending')
+        push({ kind: 'info', title: 'Share cancelled', body: 'You can try sharing again or download the PDF manually.' })
+      } else {
+        push({ kind: 'error', title: 'Share unavailable', body: 'Use Download PDF and Open Email App to send manually.' })
+      }
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function downloadPreparedPdf() {
+    if (preparedPdf) {
+      const url = URL.createObjectURL(preparedPdf)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = preparedPdf.name
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+      push({ kind: 'success', title: 'PDF downloaded', body: 'Attach the downloaded PDF to your email before sending.' })
+      return
+    }
+    await download()
+  }
+
   async function copyToClipboard(value: string, title: string, action: string) {
     setCopyBusy(action)
     try {
@@ -139,16 +212,19 @@ export default function AdminReportDetail() {
   const mobile: Partial<StrategyScores> = report.mobile_scores || {}
   const desktop: Partial<StrategyScores> | null = report.desktop_scores || null
   const recs = report.recommendations || []
-  const reportTitle = `Inspectra Technologies Audit Report - ${enquiry.website_name}`
+  const safeFileSlug = enquiry.website_name.replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '')
+  const pdfFilename = preparedPdf?.name || (safeFileSlug ? `Inspectra-${safeFileSlug}-Audit-Report.pdf` : 'Inspectra-Website-Audit-Report.pdf')
   const reportLink = new URL(`/dashboard/reports/${report.id}`, window.location.origin).toString()
-  const emailSubject = `Your Inspectra Technologies audit report - ${enquiry.website_name}`
+  const emailSubject = 'Your Website Audit Report — Inspectra Technologies'
   const firstName = enquiry.customer.trim().split(/\s+/)[0] || 'there'
   const emailBody = [
     `Hi ${firstName},`,
     '',
-    `Your website audit report for ${enquiry.website_name} is complete and has been reviewed and approved by Inspectra Technologies.`,
+    `Your website audit for ${enquiry.website_name} is complete and has been reviewed and approved by Inspectra Technologies.`,
     '',
-    `View your secure report: ${reportLink}`,
+    `The attached PDF report (${pdfFilename}) contains your measured findings and prioritised recommendations.`,
+    '',
+    `You can also view your report in your Inspectra portal: ${reportLink}`,
     '',
     'Regards,',
     'Inspectra Technologies',
@@ -339,7 +415,7 @@ export default function AdminReportDetail() {
               Prepare a message in your own email app. Inspectra will not send it through an email provider.
             </p>
             {canOperate && report.approval_status === 'approved' ? (
-              <button className="btn-primary mt-3 w-full" onClick={() => setShareOpen(true)}>
+              <button className="btn-primary mt-3 w-full" onClick={openShareModal}>
                 <Send size={14} /> Send Report
               </button>
             ) : report.approval_status !== 'approved' ? (
@@ -391,50 +467,81 @@ export default function AdminReportDetail() {
         open={shareOpen && canOperate && report.approval_status === 'approved'}
         onClose={() => setShareOpen(false)}
         title="Send Report"
-        description="Review the customer details and choose how to prepare the message."
+        description="Manual email sharing only — review the message and send it from your own email app."
       >
         <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[12px] font-medium text-amber-900">
+            <span>{draftStatus}</span>
+            <span className="font-mono text-[11px] uppercase tracking-wider text-amber-800">
+              {pdfStatus === 'preparing' ? 'Preparing PDF...' : pdfStatus === 'ready' ? 'PDF ready' : 'PDF unavailable'}
+            </span>
+          </div>
+
           <dl className="divide-y divide-ink-900/[.06] rounded-xl border border-line bg-surface2 px-4">
-            <div className="py-3">
-              <dt className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-500">Customer</dt>
-              <dd className="mt-0.5 text-[13px] font-semibold text-ink-900">{enquiry.customer}</dd>
+            <div className="py-2.5">
+              <dt className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-500">Customer email</dt>
+              <dd className="mt-0.5 flex items-center justify-between gap-2">
+                <span className="break-all text-[13px] font-medium text-ink-900">{enquiry.email}</span>
+                <button
+                  type="button"
+                  className="btn-quiet shrink-0 px-2 py-1 text-[11.5px]"
+                  onClick={() => copyToClipboard(enquiry.email, 'Customer email copied', 'email')}
+                  disabled={!!copyBusy}
+                >
+                  {copyBusy === 'email' ? <><Spinner size={11} /> Copying…</> : <><Copy size={12} /> Copy Email</>}
+                </button>
+              </dd>
             </div>
-            <div className="py-3">
-              <dt className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-500">Email address</dt>
-              <dd className="mt-0.5 break-all text-[13px] text-ink-800">{enquiry.email}</dd>
+            <div className="flex items-center justify-between gap-3 py-2.5">
+              <dt className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-500">Approval status</dt>
+              <dd><ApprovalStatusPill status={report.approval_status} /></dd>
             </div>
-            <div className="py-3">
-              <dt className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-500">Report</dt>
-              <dd className="mt-0.5 text-[13px] text-ink-800">{reportTitle}</dd>
+            <div className="py-2.5">
+              <dt className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-500">PDF filename</dt>
+              <dd className="mt-0.5 break-all font-mono text-[12px] text-ink-800">{pdfFilename}</dd>
             </div>
           </dl>
 
-          <div className="rounded-xl border border-primary-200 bg-primary-50/60 p-3">
-            <p className="flex items-center gap-1.5 text-[11px] font-semibold text-primary-900">
-              <Lock size={12} /> Secure customer report link
+          {canShareFile ? (
+            <button
+              type="button"
+              className="btn-primary w-full justify-center"
+              onClick={shareWithAttachment}
+              disabled={!preparedPdf || busy === 'share'}
+            >
+              {busy === 'share' ? <><Spinner size={13} /> Opening share sheet…</> : <><Send size={14} /> Share with attachment</>}
+            </button>
+          ) : (
+            <p className="rounded-xl border border-line bg-surface2 px-3.5 py-2.5 text-[11.5px] leading-relaxed text-ink-600">
+              {pdfStatus === 'preparing'
+                ? 'Checking whether this browser supports attaching PDFs directly…'
+                : 'Direct file sharing is not supported in this browser. Download the PDF below and attach it manually in your email app.'}
             </p>
-            <p className="mt-1 break-all text-[11.5px] leading-relaxed text-primary-800">{reportLink}</p>
-            <p className="mt-1 text-[11px] leading-relaxed text-primary-800">
-              The customer must sign in to access this report. No PDF or storage URL is shared.
-            </p>
-          </div>
+          )}
 
-          <div className="grid gap-2 sm:grid-cols-2">
-            <button className="btn-ghost justify-center" onClick={download} disabled={busy === 'download'}>
-              {busy === 'download' ? <><Spinner size={13} /> Preparing PDF…</> : <><Download size={14} /> Download PDF</>}
+          <div className="grid gap-2 sm:grid-cols-3">
+            <button
+              type="button"
+              className="btn-ghost justify-center text-[12.5px]"
+              onClick={downloadPreparedPdf}
+              disabled={pdfStatus === 'preparing' || busy === 'download'}
+            >
+              {busy === 'download' ? <><Spinner size={13} /> Downloading…</> : <><Download size={14} /> Download PDF</>}
             </button>
-            <button className="btn-ghost justify-center" onClick={() => copyToClipboard(reportLink, 'Report link copied', 'link')} disabled={!!copyBusy}>
-              {copyBusy === 'link' ? <><Spinner size={13} /> Copying…</> : <><Link2 size={14} /> Copy report link</>}
-            </button>
-            <button className="btn-ghost justify-center" onClick={() => copyToClipboard(emailDetails, 'Email details copied', 'details')} disabled={!!copyBusy}>
+            <button
+              type="button"
+              className="btn-ghost justify-center text-[12.5px]"
+              onClick={() => copyToClipboard(emailDetails, 'Email details copied', 'details')}
+              disabled={!!copyBusy}
+            >
               {copyBusy === 'details' ? <><Spinner size={13} /> Copying…</> : <><Copy size={14} /> Copy Email Details</>}
             </button>
-            <a className="btn-primary justify-center" href={mailto}>
-              <Mail size={14} /> Open email app <ExternalLink size={12} />
+            <a className={`${canShareFile ? 'btn-ghost' : 'btn-primary'} justify-center text-[12.5px]`} href={mailto}>
+              <Mail size={14} /> Open Email App <ExternalLink size={12} />
             </a>
           </div>
           <p className="text-[11px] leading-relaxed text-ink-500">
-            The email opens as a draft in your default mail application. Review it and attach the downloaded PDF before sending.
+            Inspectra does not send report emails automatically. Review the draft and make sure the PDF is attached before sending.
           </p>
         </div>
       </Modal>

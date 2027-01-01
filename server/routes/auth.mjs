@@ -215,7 +215,7 @@ router.post('/forgot-password', emailLimit, wrap(async (req, res) => {
   if (user) {
     const token = await issueToken(user.id, 'reset', 1)
     const link = `${appOrigin(req)}/reset-password?token=${token}`
-    sendMail({ to: mail, ...templates.reset(user.full_name.split(' ')[0], link), userId: user.id })
+    await sendMail({ to: mail, ...templates.reset(user.full_name.split(' ')[0], link), userId: user.id })
     await audit({ id: user.id, email: mail, role: user.role }, 'PASSWORD_RESET_REQUESTED', 'users', user.id, {}, req.ip)
     if (devLinkAllowed()) devLink = link
   }
@@ -249,6 +249,11 @@ router.post('/change-password', wrap(async (req, res) => {
   await revokeAllSessions(req.user.id)
   await destroySession(req, res)
   await audit(req.user, 'PASSWORD_CHANGED', 'users', req.user.id, {}, req.ip)
+  await sendMail({
+    to: req.user.email,
+    ...templates.passwordChanged(req.user.full_name.split(' ')[0], appOrigin(req)),
+    userId: req.user.id,
+  })
   res.json({ ok: true, message: 'Password changed. Please sign in again.', signed_out: true })
 }))
 

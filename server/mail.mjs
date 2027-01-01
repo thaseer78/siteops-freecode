@@ -263,6 +263,16 @@ export const templates = {
     }),
     kind: 'reset',
   }),
+  passwordChanged: (name, base = baseUrl()) => ({
+    subject: 'Your Inspectra Technologies password was changed',
+    html: layout({
+      heading: 'Password updated',
+      intro: `Hi ${name}, your Inspectra Technologies account password was just changed and all active sessions have been signed out.`,
+      cta: 'Sign in', ctaUrl: `${base}/login`,
+      footerNote: 'If you did not make this change, please reset your password immediately or contact inspectratechnologies@gmail.com.',
+    }),
+    kind: 'password_changed',
+  }),
   welcome: (name, base = baseUrl()) => ({
     subject: 'Your Inspectra Technologies account is ready',
     html: layout({

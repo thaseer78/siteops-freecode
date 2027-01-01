@@ -47,12 +47,10 @@ export default function CustomerDashboard() {
   const { user } = useAuth()
   const [data, setData] = useState<DashboardData | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [integrations, setIntegrations] = useState<{ pagespeed_key: boolean; email: boolean } | null>(null)
 
   const load = () => {
     setError(null)
     api.get<DashboardData>('/dashboard').then(setData).catch((e) => setError(e.message))
-    api.get<{ pagespeed_key: boolean; email: boolean }>('/health').then(setIntegrations).catch(() => setIntegrations(null))
   }
   useEffect(load, [])
 
@@ -92,21 +90,6 @@ export default function CustomerDashboard() {
           </span>
         </div>
       </div>
-
-      {integrations && (!integrations.pagespeed_key || !integrations.email) && (
-        <div className="mb-4 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-4">
-          <p className="flex items-center gap-2 text-[13px] font-semibold text-[#D97706]">
-            <Zap size={15} /> Deployment integrations not configured yet
-          </p>
-          <p className="mt-1.5 text-[12.5px] leading-relaxed text-[#D97706]/80">
-            This build has no <code>PAGESPEED_API_KEY</code>
-            {!integrations.email && <> or <code>RESEND_API_KEY</code></>}.
-            Audits will show the provider’s real error instead of scores, and emails are logged as
-            <em> not configured</em>. Set the keys in <code>.env</code> and restart.
-            See <code>docs/SETUP.md</code>.
-          </p>
-        </div>
-      )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Total websites" value={counts.websites} hint={websites.length ? `Across ${new Set(websites.map((w) => prettyHost(w.url))).size} domains` : 'None yet'} icon={<Globe2 size={16} />} accent="sky" />
