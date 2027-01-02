@@ -1,28 +1,58 @@
+import nodemailer from 'nodemailer'
 import { run, one, id } from './db.mjs'
 
 const API = 'https://api.resend.com/emails'
 const apiKey = () => (process.env.RESEND_API_KEY || '').trim()
-export const mailConfigured = () => !!apiKey()
+
+function smtpConfig() {
+  const host = (process.env.SMTP_HOST || '').trim()
+  const rawPort = (process.env.SMTP_PORT || '').trim()
+  const port = rawPort ? Number(rawPort) : 465
+  const rawSecure = (process.env.SMTP_SECURE || '').trim().toLowerCase()
+  const secure = rawSecure ? rawSecure === 'true' : port === 465
+  const user = (process.env.SMTP_USER || '').trim()
+  const pass = (process.env.SMTP_PASS || '').trim()
+  return { host, port, secure, user, pass }
+}
+
+export const smtpConfigured = () => {
+  const s = smtpConfig()
+  return !!(s.host && s.user && s.pass && Number.isInteger(s.port) && s.port > 0 && s.port <= 65535)
+}
+
+export const mailConfigured = () => smtpConfigured() || !!apiKey()
+
+let smtpTransportFactory = (opts) => nodemailer.createTransport(opts)
+export function setSmtpTransportFactoryForTest(factory) {
+  smtpTransportFactory = typeof factory === 'function' ? factory : (opts) => nodemailer.createTransport(opts)
+}
 
 /** Public base URL for links inside emails: explicit APP_URL, else the request origin. */
 export const baseUrl = (req) =>
   (process.env.APP_URL || (req ? `${req.protocol}://${req.get('host')}` : 'http://localhost:3000')).replace(/\/$/, '')
 
 const SENDER_RE = /^([^<>\r\n]+<)?[^<>\s@]+@[^<>\s@]+\.[^<>\s@]+>?$/
-export const senderEmail = () =>
-  (process.env.RESEND_FROM_EMAIL || process.env.MAIL_FROM || '').trim() || 'Inspectra Technologies <onboarding@resend.dev>'
+export const senderEmail = () => {
+  const explicit = (process.env.MAIL_FROM || process.env.RESEND_FROM_EMAIL || '').trim()
+  if (explicit) return explicit
+  if (smtpConfigured()) {
+    const { user } = smtpConfig()
+    return `Inspectra Technologies <${user}>`
+  }
+  return 'Inspectra Technologies <onboarding@resend.dev>'
+}
 
 export const senderValidationError = () => {
-  const configured = (process.env.RESEND_FROM_EMAIL || process.env.MAIL_FROM || '').trim()
+  const configured = (process.env.MAIL_FROM || process.env.RESEND_FROM_EMAIL || '').trim()
   if (!configured) return null
   if (!SENDER_RE.test(configured) || (configured.includes('<') !== configured.includes('>'))) {
-    return 'Configured sender address (RESEND_FROM_EMAIL / MAIL_FROM) is invalid. Use "Name <email@domain.com>" or "email@domain.com".'
+    return 'Configured sender address (MAIL_FROM / RESEND_FROM_EMAIL) is invalid. Use "Name <email@domain.com>" or "email@domain.com".'
   }
   return null
 }
 
 const SANDBOX_SENDER = /onboarding@resend\.dev/i
-const isSandbox = () => SANDBOX_SENDER.test(senderEmail())
+const isSandbox = () => !smtpConfigured() && SANDBOX_SENDER.test(senderEmail())
 
 /** Resend's shared sandbox sender can only deliver to the account owner's address. */
 export const sandboxNotice = () =>
@@ -118,10 +148,10 @@ export async function sendMail({
 
   if (!mailConfigured()) {
     const logId = id()
-    console.warn('[mail] resend skipped (not configured)', { kind: kind || 'transactional', logId })
+    console.warn('[mail] delivery skipped (not configured)', { kind: kind || 'transactional', logId })
     await finishClaim('failed')
-    await logDelivery('failed', { id: logId, error: 'RESEND_API_KEY is not set' })
-    await logLegacy('not_configured', { id: logId, error: 'RESEND_API_KEY is not set' })
+    await logDelivery('failed', { id: logId, error: 'Email provider is not configured (SMTP or RESEND_API_KEY missing)' })
+    await logLegacy('not_configured', { id: logId, error: 'Email provider is not configured (SMTP or RESEND_API_KEY missing)' })
     return {
       ok: false,
       status: 'failed',
@@ -135,11 +165,71 @@ export async function sendMail({
   const senderErr = senderValidationError()
   if (senderErr) {
     const logId = id()
-    console.error('[mail] resend rejected (invalid sender config)', { kind: kind || 'transactional', logId })
+    console.error('[mail] delivery rejected (invalid sender config)', { kind: kind || 'transactional', logId })
     await finishClaim('failed')
     await logDelivery('failed', { id: logId, error: senderErr })
     await logLegacy('failed', { id: logId, error: senderErr })
     return { ok: false, status: 'failed', httpStatus: 500, error: senderErr, userError: senderErr, logId }
+  }
+
+  const toDomain = String(to || '').split('@')[1] || 'unknown'
+
+  if (smtpConfigured()) {
+    const cfg = smtpConfig()
+    console.info('[mail] smtp request initiated', {
+      kind: kind || 'transactional', toDomain, host: cfg.host, port: cfg.port, secure: cfg.secure,
+    })
+    try {
+      const transporter = smtpTransportFactory({
+        host: cfg.host,
+        port: cfg.port,
+        secure: cfg.secure,
+        auth: { user: cfg.user, pass: cfg.pass },
+        connectionTimeout: 15_000,
+        greetingTimeout: 15_000,
+        socketTimeout: 15_000,
+      })
+      const mailOptions = {
+        from,
+        to,
+        subject,
+        html,
+        ...(text ? { text } : {}),
+        ...(attachments.length
+          ? {
+              attachments: attachments.map((a) => ({
+                filename: a.filename,
+                content: a.content,
+                encoding: typeof a.content === 'string' ? 'base64' : undefined,
+              })),
+            }
+          : {}),
+      }
+      const info = await transporter.sendMail(mailOptions)
+      await finishClaim('completed')
+      const logId = id()
+      const providerId = info?.messageId || null
+      console.info('[mail] smtp accepted', { kind: kind || 'transactional', logId, providerId })
+      await logDelivery('sent', { id: logId, providerId })
+      await logLegacy('sent', { id: logId, providerId })
+      return { ok: true, status: 'sent', httpStatus: 200, logId, providerId }
+    } catch (err) {
+      const logId = id()
+      const rawMessage = String(err?.message || 'SMTP delivery failed').slice(0, 400)
+      const safeError = cfg.pass ? rawMessage.split(cfg.pass).join('[redacted]') : rawMessage
+      const isAuth = err?.code === 'EAUTH' || err?.responseCode === 535 || /auth|credentials|535/i.test(safeError)
+      const httpStatus = isAuth ? 502 : 503
+      const userError = isAuth
+        ? 'Email provider authentication failed. Please contact support.'
+        : 'Could not reach the email provider. Please try again in a moment.'
+      console.error('[mail] smtp failure', {
+        kind: kind || 'transactional', logId, code: err?.code || null, responseCode: err?.responseCode || null, error: safeError,
+      })
+      await finishClaim('failed')
+      await logDelivery('failed', { id: logId, error: safeError })
+      await logLegacy('failed', { id: logId, error: safeError })
+      return { ok: false, status: 'failed', httpStatus, error: safeError, userError, logId }
+    }
   }
 
   const body = {
@@ -147,7 +237,6 @@ export async function sendMail({
     to: [to], subject, html, text,
     ...(attachments.length ? { attachments } : {}),
   }
-  const toDomain = String(to || '').split('@')[1] || 'unknown'
   console.info('[mail] resend request initiated', { kind: kind || 'transactional', toDomain, sandbox: isSandbox() })
   try {
     const res = await fetch(API, {
