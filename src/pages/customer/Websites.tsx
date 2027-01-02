@@ -84,7 +84,7 @@ export default function WebsitesPage() {
                         {menu === w.id && (
                           <>
                             <div className="fixed inset-0 z-10" onClick={() => setMenu(null)} />
-                            <div className="absolute right-0 z-20 mt-1 w-44 animate-rise overflow-hidden rounded-xl border border-ink-900/10 bg-white py-1 shadow-lift">
+                            <div className="absolute right-0 z-20 mt-1 w-44 animate-rise overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-lift">
                               <button onClick={() => { setMenu(null); setEditing(w) }} className="flex w-full items-center gap-2 px-3.5 py-2 text-left text-[12.5px] text-ink-700 hover:bg-ink-900/[.04]"><Pencil size={13} /> Edit website</button>
                               <button onClick={() => { setMenu(null); setAuditing(w) }} className="flex w-full items-center gap-2 px-3.5 py-2 text-left text-[12.5px] text-ink-700 hover:bg-ink-900/[.04]"><Zap size={13} /> Request audit</button>
                               <button onClick={() => { setMenu(null); setDeleting(w) }} className="flex w-full items-center gap-2 border-t border-ink-900/[.06] px-3.5 py-2 text-left text-[12.5px] text-red-600 hover:bg-red-50"><Trash2 size={13} /> Delete</button>

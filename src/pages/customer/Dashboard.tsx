@@ -72,11 +72,11 @@ export default function CustomerDashboard() {
     <div className="animate-rise">
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="font-mono text-[11px] font-semibold uppercase tracking-[.12em] text-[#38BDF8]">Overview</p>
-          <h1 className="mt-1.5 font-display text-[26px] font-bold leading-tight tracking-[-.025em] text-[#F8FAFC] sm:text-[30px]">
+          <p className="font-mono text-[11px] font-semibold uppercase tracking-[.12em] text-primary-600">Overview</p>
+          <h1 className="mt-1.5 font-display text-[26px] font-bold leading-tight tracking-[-.025em] text-ink-900 sm:text-[30px]">
             Welcome back, {user?.full_name?.split(' ')[0]}!
           </h1>
-          <p className="mt-1.5 text-[13.5px] leading-relaxed text-[#CBD5E1]">
+          <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-600">
             {websites.length
               ? 'Here’s where your websites stand today and what needs attention next.'
               : 'Add your first website to start measuring performance, SEO and accessibility.'}
@@ -103,17 +103,17 @@ export default function CustomerDashboard() {
         <div className="card card-pad lg:col-span-2">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h2 className="text-[15px] font-semibold text-white">Website Health Overview</h2>
-              <p className="mt-0.5 text-[12px] text-[#A1A1AA]">Overall score per report, oldest to newest</p>
+              <h2 className="text-[15px] font-semibold text-ink-900">Website Health Overview</h2>
+              <p className="mt-0.5 text-[12px] text-ink-500">Overall score per report, oldest to newest</p>
             </div>
-            <Link to="/dashboard/reports" className="text-[12px] font-semibold text-primary-300 hover:text-primary-200">View all →</Link>
+            <Link to="/dashboard/reports" className="text-[12px] font-semibold text-primary-700 hover:underline">View all →</Link>
           </div>
 
           {recentReports.length === 0 ? (
-            <div className="mt-5 rounded-xl border border-dashed border-[#2F2C3D] bg-white/[.02] px-5 py-10 text-center">
-              <Globe2 className="mx-auto text-[#71717A]" size={22} />
-              <p className="mt-2.5 text-[13.5px] font-semibold text-white">No measurements yet</p>
-              <p className="mx-auto mt-1 max-w-xs text-[12.5px] leading-relaxed text-[#A1A1AA]">
+            <div className="mt-5 rounded-xl border border-dashed border-line bg-surface2/40 px-5 py-10 text-center">
+              <Globe2 className="mx-auto text-ink-400" size={22} />
+              <p className="mt-2.5 text-[13.5px] font-semibold text-ink-900">No measurements yet</p>
+              <p className="mx-auto mt-1 max-w-xs text-[12.5px] leading-relaxed text-ink-500">
                 Add a website and request your first audit. Real PageSpeed data appears here once it completes.
               </p>
               <Link to="/dashboard/websites?add=1" className="btn-primary mt-4"><Plus size={14} /> Add your first website</Link>
@@ -122,15 +122,15 @@ export default function CustomerDashboard() {
             <>
               <div className="mt-4 flex flex-wrap items-end gap-6">
                 <div>
-                  <p className="text-[10.5px] font-semibold uppercase tracking-[.09em] text-[#71717A]">Latest overall</p>
-                  <p className="mt-1 font-display text-[34px] font-bold leading-none tabular-nums text-white">{recentReports[0].overall ?? '—'}</p>
+                  <p className="text-[10.5px] font-semibold uppercase tracking-[.09em] text-ink-500">Latest overall</p>
+                  <p className="mt-1 font-display text-[34px] font-bold leading-none tabular-nums text-ink-900">{recentReports[0].overall ?? '—'}</p>
                 </div>
                 {trend != null && (
-                  <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-semibold ${trend >= 0 ? 'bg-[#10B981]/15 text-[#34D399]' : 'bg-[#EF4444]/15 text-[#FCA5A5]'}`}>
+                  <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-semibold ${trend >= 0 ? 'bg-[#10B981]/15 text-[#059669]' : 'bg-[#EF4444]/15 text-[#DC2626]'}`}>
                     {trend >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />} {trend > 0 ? '+' : ''}{trend} vs previous
                   </span>
                 )}
-                <span className="ml-auto text-[11.5px] text-[#71717A]">{formatDate(recentReports[0].fetched_at)}</span>
+                <span className="ml-auto text-[11.5px] text-ink-500">{formatDate(recentReports[0].fetched_at)}</span>
               </div>
               <HealthTrend points={recentReports} />
               <ul className="mt-4 divide-y divide-line">
@@ -138,15 +138,15 @@ export default function CustomerDashboard() {
                   const tone = scoreTone(w.latest_score)
                   return (
                     <li key={w.id} className="flex items-center gap-3.5 py-3">
-                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-[#38BDF8]/25 bg-[#38BDF8]/12 font-mono text-[13px] font-bold text-[#38BDF8] tabular-nums">
+                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-primary-200 bg-primary-50 font-mono text-[13px] font-bold text-primary-700 tabular-nums">
                         {w.latest_score ?? '—'}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[13.5px] font-semibold text-white">{w.name}</p>
-                        <p className="truncate text-[11.5px] text-[#71717A]">{prettyHost(w.url)} · {w.latest_at ? `audited ${timeAgo(w.latest_at)}` : 'never audited'}</p>
+                        <p className="truncate text-[13.5px] font-semibold text-ink-900">{w.name}</p>
+                        <p className="truncate text-[11.5px] text-ink-500">{prettyHost(w.url)} · {w.latest_at ? `audited ${timeAgo(w.latest_at)}` : 'never audited'}</p>
                       </div>
                       <span className={`chip ${tone.bg} ${tone.text}`}>{tone.label}</span>
-                      <Link to="/dashboard/websites" className="rounded-lg p-1.5 text-[#71717A] transition hover:bg-white/[.06] hover:text-white" aria-label={`Open ${w.name}`}>
+                      <Link to="/dashboard/websites" className="rounded-lg p-1.5 text-ink-500 transition hover:bg-surface2 hover:text-ink-900" aria-label={`Open ${w.name}`}>
                         <ArrowUpRight size={14} />
                       </Link>
                     </li>
@@ -159,15 +159,15 @@ export default function CustomerDashboard() {
 
         {/* Latest report */}
         <div className="card card-pad">
-          <h2 className="text-[15px] font-semibold text-white">Latest report</h2>
+          <h2 className="text-[15px] font-semibold text-ink-900">Latest report</h2>
           {recentReports[0] ? (
             <div className="mt-4">
               <div className="flex flex-col items-center gap-3 text-center">
                 <ScoreRing score={recentReports[0].overall} size={104} stroke={9} />
                 <div className="min-w-0">
-                  <p className="truncate text-[13px] font-semibold text-white">{recentReports[0].website_name}</p>
-                  <p className="truncate text-[11.5px] text-[#71717A]">{prettyHost(recentReports[0].url)}</p>
-                  <p className="mt-0.5 text-[11.5px] text-[#71717A]">{formatDate(recentReports[0].fetched_at)}</p>
+                  <p className="truncate text-[13px] font-semibold text-ink-900">{recentReports[0].website_name}</p>
+                  <p className="truncate text-[11.5px] text-ink-500">{prettyHost(recentReports[0].url)}</p>
+                  <p className="mt-0.5 text-[11.5px] text-ink-500">{formatDate(recentReports[0].fetched_at)}</p>
                 </div>
               </div>
               <div className="mt-4 grid grid-cols-2 gap-2">
@@ -179,10 +179,10 @@ export default function CustomerDashboard() {
               <Link to={`/dashboard/reports/${recentReports[0].id}`} className="btn-primary mt-4 w-full">View full report <ArrowRight size={14} /></Link>
             </div>
           ) : (
-            <div className="mt-4 rounded-xl border border-dashed border-[#2F2C3D] px-4 py-9 text-center">
-              <FileBarChart2 className="mx-auto text-[#71717A]" size={20} />
-              <p className="mt-2 text-[13px] font-semibold text-white">No reports yet</p>
-              <p className="mt-1 text-[12px] leading-relaxed text-[#A1A1AA]">Completed audits appear here with full findings.</p>
+            <div className="mt-4 rounded-xl border border-dashed border-line bg-surface2/40 px-4 py-9 text-center">
+              <FileBarChart2 className="mx-auto text-ink-400" size={20} />
+              <p className="mt-2 text-[13px] font-semibold text-ink-900">No reports yet</p>
+              <p className="mt-1 text-[12px] leading-relaxed text-ink-500">Completed audits appear here with full findings.</p>
             </div>
           )}
         </div>
@@ -192,11 +192,11 @@ export default function CustomerDashboard() {
         {/* Recent reports */}
         <div className="card lg:col-span-2">
           <div className="flex items-center justify-between border-b border-line px-5 py-4">
-            <h2 className="font-display text-[15.5px] font-bold text-[#F8FAFC]">Recent reports</h2>
-            <Link to="/dashboard/reports" className="text-[12px] font-semibold text-[#38BDF8] hover:text-[#BAE6FD]">All reports →</Link>
+            <h2 className="font-display text-[15.5px] font-bold text-ink-900">Recent reports</h2>
+            <Link to="/dashboard/reports" className="text-[12px] font-semibold text-primary-700 hover:underline">All reports →</Link>
           </div>
           {recentReports.length === 0 ? (
-            <div className="px-5 py-10 text-center text-[13px] text-[#94A3B8]">Reports will appear here once an audit completes.</div>
+            <div className="px-5 py-10 text-center text-[13px] text-ink-500">Reports will appear here once an audit completes.</div>
           ) : (
             <div className="overflow-x-auto scrollbar-thin">
               <table className="w-full min-w-[520px]">
@@ -206,16 +206,16 @@ export default function CustomerDashboard() {
                 </tr></thead>
                 <tbody className="divide-y divide-line">
                   {recentReports.map((r) => (
-                    <tr key={r.id} className="transition hover:bg-white/[.03]">
+                    <tr key={r.id} className="transition hover:bg-surface2/60">
                       <td className="table-cell">
-                        <p className="font-medium text-[#F8FAFC]">{r.website_name}</p>
-                        <p className="font-mono text-[11px] text-[#94A3B8]">{prettyHost(r.url)} · {r.strategy}</p>
+                        <p className="font-medium text-ink-900">{r.website_name}</p>
+                        <p className="font-mono text-[11px] text-ink-500">{prettyHost(r.url)} · {r.strategy}</p>
                       </td>
                       <td className="table-cell"><span className={`chip ${scoreTone(r.overall).bg} ${scoreTone(r.overall).text}`}>{r.overall ?? '—'}</span></td>
-                      <td className="table-cell font-mono tabular-nums text-[#CBD5E1]">{r.performance ?? '—'}</td>
-                      <td className="table-cell font-mono tabular-nums text-[#CBD5E1]">{r.seo ?? '—'}</td>
-                      <td className="table-cell whitespace-nowrap text-[#94A3B8]">{formatDate(r.fetched_at)}</td>
-                      <td className="table-cell text-right"><Link to={`/dashboard/reports/${r.id}`} className="text-[12.5px] font-semibold text-[#38BDF8] hover:underline">Open</Link></td>
+                      <td className="table-cell font-mono tabular-nums text-ink-700">{r.performance ?? '—'}</td>
+                      <td className="table-cell font-mono tabular-nums text-ink-700">{r.seo ?? '—'}</td>
+                      <td className="table-cell whitespace-nowrap text-ink-500">{formatDate(r.fetched_at)}</td>
+                      <td className="table-cell text-right"><Link to={`/dashboard/reports/${r.id}`} className="text-[12.5px] font-semibold text-primary-700 hover:underline">Open</Link></td>
                     </tr>
                   ))}
                 </tbody>
@@ -227,22 +227,22 @@ export default function CustomerDashboard() {
         {/* Activity timeline */}
         <div className="card">
           <div className="flex items-center justify-between border-b border-line px-5 py-4">
-            <h2 className="font-display text-[15.5px] font-bold text-[#F8FAFC]">Recent Activity</h2>
-            <Link to="/dashboard/notifications" className="text-[#94A3B8] transition hover:text-[#F8FAFC]" aria-label="All notifications"><Bell size={15} /></Link>
+            <h2 className="font-display text-[15.5px] font-bold text-ink-900">Recent Activity</h2>
+            <Link to="/dashboard/notifications" className="text-ink-500 transition hover:text-ink-900" aria-label="All notifications"><Bell size={15} /></Link>
           </div>
           {notifications.length === 0 ? (
-            <p className="px-5 py-10 text-center text-[13px] text-[#94A3B8]">No activity yet.</p>
+            <p className="px-5 py-10 text-center text-[13px] text-ink-500">No activity yet.</p>
           ) : (
             <ul className="relative px-5 py-4">
               <span className="absolute bottom-6 left-[27px] top-6 w-px bg-line" aria-hidden />
               {notifications.slice(0, 5).map((n, i) => (
                 <li key={n.id} className="relative pb-4 pl-6 last:pb-0">
-                  <span className="absolute left-0 top-1.5 h-2 w-2 rounded-full ring-4 ring-[#0C172B]"
+                  <span className="absolute left-0 top-1.5 h-2 w-2 rounded-full ring-4 ring-surface"
                     style={{ background: ['#10B981', '#38BDF8', '#F59E0B', '#2563EB', '#10B981'][i % 5] }} />
                   <Link to={n.link || '/dashboard/notifications'} className="block">
-                    <p className="text-[12.5px] font-semibold leading-snug text-[#F8FAFC]">{n.title}</p>
-                    <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-relaxed text-[#CBD5E1]">{n.body}</p>
-                    <p className="mt-1 font-mono text-[10.5px] tabular-nums text-[#94A3B8]">{timeAgo(n.created_at)}</p>
+                    <p className="text-[12.5px] font-semibold leading-snug text-ink-900">{n.title}</p>
+                    <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-relaxed text-ink-600">{n.body}</p>
+                    <p className="mt-1 font-mono text-[10.5px] tabular-nums text-ink-500">{timeAgo(n.created_at)}</p>
                   </Link>
                 </li>
               ))}
@@ -259,13 +259,13 @@ export default function CustomerDashboard() {
           { to: '/dashboard/settings', label: 'Notification settings', body: 'Control audit and report emails.', icon: CalendarClock },
         ].map((a) => (
           <Link key={a.label} to={a.to}
-            className="group flex items-center gap-3.5 rounded-xl border border-[#38BDF8]/20 bg-gradient-to-br from-[#38BDF8]/[0.08] to-transparent p-4 transition hover:border-[#38BDF8]/45 hover:from-[#38BDF8]/[0.14]">
-            <span className="grid h-10 w-10 place-items-center rounded-lg border border-[#38BDF8]/25 bg-[#38BDF8]/12 text-[#38BDF8] transition group-hover:bg-[#38BDF8] group-hover:text-[#060D1A]"><a.icon size={17} /></span>
+            className="card group flex items-center gap-3.5 p-4 transition hover:border-ink-400">
+            <span className="grid h-10 w-10 place-items-center rounded-lg border border-primary-200 bg-primary-50 text-primary-700 transition group-hover:bg-primary-600 group-hover:text-white"><a.icon size={17} /></span>
             <span className="flex-1">
-              <span className="block text-[13px] font-semibold text-[#F8FAFC]">{a.label}</span>
-              <span className="block text-[11.5px] text-[#CBD5E1]">{a.body}</span>
+              <span className="block text-[13px] font-semibold text-ink-900">{a.label}</span>
+              <span className="block text-[11.5px] text-ink-600">{a.body}</span>
             </span>
-            <ArrowUpRight size={15} className="text-[#94A3B8] transition group-hover:text-[#38BDF8]" />
+            <ArrowUpRight size={15} className="text-ink-500 transition group-hover:text-primary-700" />
           </Link>
         ))}
       </div>

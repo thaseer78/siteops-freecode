@@ -61,6 +61,25 @@
     --accent-tint: rgba(56, 189, 248, 0.14);
   }
 
+  /* Scoped Light Mode tokens for the Customer Dashboard only */
+  .customer-shell[data-theme='light'] {
+    color-scheme: light;
+    --ink-950: 17 17 19;
+    --ink-900: 24 24 27;       /* dark charcoal headings */
+    --ink-800: 39 39 42;
+    --ink-700: 63 63 70;
+    --ink-600: 82 82 91;
+    --ink-500: 113 113 122;
+    --ink-400: 161 161 170;
+
+    --surface: #FFFFFF;        /* clean white cards */
+    --surface-2: #F4F3EF;      /* warm neutral */
+    --surface-3: #EAE8E1;
+    --line: #E4E2DC;           /* subtle neutral border */
+    --page: #FAF9F6;           /* warm off-white canvas */
+    --accent-tint: rgba(185, 28, 28, 0.08);
+  }
+
   html {
     -webkit-text-size-adjust: 100%;
     font-variant-numeric: tabular-nums;
@@ -172,6 +191,20 @@
     box-shadow: inset 2px 0 0 #2563EB;
   }
   [data-theme='light'] .nav-link-active svg { color: #2563EB; }
+  /* Light customer dashboard sidebar (crimson & gold accents) */
+  .customer-shell[data-theme='light'] .nav-link-active {
+    background: linear-gradient(90deg, rgba(185, 28, 28, 0.10), rgba(217, 119, 6, 0.08));
+    color: #991B1B;
+    box-shadow: inset 2px 0 0 #B91C1C, inset 0 0 0 1px rgba(185, 28, 28, 0.18);
+  }
+  .customer-shell[data-theme='light'] .nav-link-active svg { color: #B91C1C; }
+  .customer-shell[data-theme='light'] .btn-primary {
+    background-color: #B91C1C;
+    color: #FFFFFF;
+  }
+  .customer-shell[data-theme='light'] .btn-primary:hover {
+    background-color: #991B1B;
+  }
 
   .skeleton { @apply animate-pulseSoft rounded-md bg-ink-900/[.07]; }
   .shell { @apply mx-auto w-full max-w-[1480px] px-5 sm:px-8 lg:px-10; }
